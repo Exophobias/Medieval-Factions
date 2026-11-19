@@ -8,6 +8,7 @@ import com.dansplugins.factionsystem.command.faction.ally.MfFactionAllyCommand
 import com.dansplugins.factionsystem.command.faction.apply.MfFactionApplyCommand
 import com.dansplugins.factionsystem.command.faction.approve.MfFactionApproveCommand
 import com.dansplugins.factionsystem.command.faction.approveapp.MfFactionApproveAppCommand
+import com.dansplugins.factionsystem.command.faction.area.MfFactionAreaCommand
 import com.dansplugins.factionsystem.command.faction.bonuspower.MfFactionBonusPowerCommand
 import com.dansplugins.factionsystem.command.faction.breakalliance.MfFactionBreakAllianceCommand
 import com.dansplugins.factionsystem.command.faction.bypass.MfFactionBypassCommand
@@ -43,6 +44,7 @@ import com.dansplugins.factionsystem.command.faction.migrate.MfFactionMigrateCom
 import com.dansplugins.factionsystem.command.faction.pendingactions.MfFactionPendingActionsCommand
 import com.dansplugins.factionsystem.command.faction.power.MfFactionPowerCommand
 import com.dansplugins.factionsystem.command.faction.relationship.MfFactionRelationshipCommand
+import com.dansplugins.factionsystem.command.faction.rival.MfFactionRivalCommand
 import com.dansplugins.factionsystem.command.faction.role.MfFactionRoleCommand
 import com.dansplugins.factionsystem.command.faction.set.MfFactionSetCommand
 import com.dansplugins.factionsystem.command.faction.set.name.MfFactionSetNameCommand
@@ -52,6 +54,7 @@ import com.dansplugins.factionsystem.command.faction.swearfealty.MfFactionSwearF
 import com.dansplugins.factionsystem.command.faction.transfer.MfFactionTransferCommand
 import com.dansplugins.factionsystem.command.faction.unclaim.MfFactionUnclaimCommand
 import com.dansplugins.factionsystem.command.faction.unclaimall.MfFactionUnclaimAllCommand
+import com.dansplugins.factionsystem.command.faction.vassalage.MfFactionVassalageCommand
 import com.dansplugins.factionsystem.command.faction.vassalize.MfFactionVassalizeCommand
 import com.dansplugins.factionsystem.command.faction.version.MfFactionVersionCommand
 import com.dansplugins.factionsystem.command.faction.who.MfFactionWhoCommand
@@ -74,8 +77,11 @@ class MfFactionCommand(private val plugin: MedievalFactions) : CommandExecutor, 
     private val factionCreateCommand = MfFactionCreateCommand(plugin)
     private val factionClaimCommand = MfFactionClaimCommand(plugin)
     private val factionLawCommand = MfFactionLawCommand(plugin)
+    private val factionAreaCommand = MfFactionAreaCommand(plugin)
     private val factionAllyCommand = MfFactionAllyCommand(plugin)
     private val factionBreakAllianceCommand = MfFactionBreakAllianceCommand(plugin)
+    private val factionRivalCommand = MfFactionRivalCommand(plugin, remove = false)
+    private val factionUnrivalCommand = MfFactionRivalCommand(plugin, remove = true)
     private val factionInviteCommand = MfFactionInviteCommand(plugin)
     private val factionJoinCommand = MfFactionJoinCommand(plugin)
     private val factionDeclareWarCommand = MfFactionDeclareWarCommand(plugin)
@@ -103,6 +109,14 @@ class MfFactionCommand(private val plugin: MedievalFactions) : CommandExecutor, 
     private val factionDeclineVassalizationCommand = MfFactionDeclineVassalizationCommand(plugin)
     private val factionGrantIndependenceCommand = MfFactionGrantIndependenceCommand(plugin)
     private val factionDeclareIndependenceCommand = MfFactionDeclareIndependenceCommand(plugin)
+    private val factionVassalageCommand = MfFactionVassalageCommand(
+        plugin,
+        offerCommand = factionVassalizeCommand,
+        acceptCommand = factionSwearFealtyCommand,
+        declineCommand = factionDeclineVassalizationCommand,
+        revoltCommand = factionDeclareIndependenceCommand,
+        releaseCommand = factionGrantIndependenceCommand
+    )
     private val factionKickCommand = MfFactionKickCommand(plugin)
     private val factionMapCommand = MfFactionMapCommand(plugin)
     private val factionSetHomeCommand = MfFactionSetHomeCommand(plugin)
@@ -132,8 +146,11 @@ class MfFactionCommand(private val plugin: MedievalFactions) : CommandExecutor, 
     private val createAliases = listOf("create", plugin.language["CmdFactionCreate"])
     private val claimAliases = listOf("claim", plugin.language["CmdFactionClaim"])
     private val lawAliases = listOf("law", plugin.language["CmdFactionLaw"])
+    private val areaAliases = listOf("area", plugin.language["CmdFactionArea"])
     private val allyAliases = listOf("ally", plugin.language["CmdFactionAlly"])
     private val breakAllianceAliases = listOf("breakalliance", "ba", plugin.language["CmdFactionBreakAlliance"])
+    private val rivalAliases = listOf("rival", plugin.language["CmdFactionRival"])
+    private val unrivalAliases = listOf("unrival", plugin.language["CmdFactionUnrival"])
     private val inviteAliases = listOf("invite", plugin.language["CmdFactionInvite"])
     private val joinAliases = listOf("join", plugin.language["CmdFactionJoin"])
     private val declareWarAliases = listOf("declarewar", "dw", plugin.language["CmdFactionDeclareWar"])
@@ -161,6 +178,7 @@ class MfFactionCommand(private val plugin: MedievalFactions) : CommandExecutor, 
     private val declineVassalizationAliases = listOf("declinevassalization", "declinevassalisation", plugin.language["CmdFactionDeclineVassalization"])
     private val grantIndependenceAliases = listOf("grantindependence", plugin.language["CmdFactionGrantIndependence"])
     private val declareIndependenceAliases = listOf("declareindependence", plugin.language["CmdFactionDeclareIndependence"])
+    private val vassalageAliases = listOf("vassalage", plugin.language["CmdFactionVassalage"])
     private val kickAliases = listOf("kick", plugin.language["CmdFactionKick"])
     private val mapAliases = listOf("map", plugin.language["CmdFactionMap"])
     private val setHomeAliases = listOf("sethome", plugin.language["CmdFactionSetHome"])
@@ -190,8 +208,11 @@ class MfFactionCommand(private val plugin: MedievalFactions) : CommandExecutor, 
         createAliases +
         claimAliases +
         lawAliases +
+        areaAliases +
         allyAliases +
         breakAllianceAliases +
+        rivalAliases +
+        unrivalAliases +
         inviteAliases +
         joinAliases +
         declareWarAliases +
@@ -218,6 +239,7 @@ class MfFactionCommand(private val plugin: MedievalFactions) : CommandExecutor, 
         declineVassalizationAliases +
         grantIndependenceAliases +
         declareIndependenceAliases +
+        vassalageAliases +
         kickAliases +
         mapAliases +
         setHomeAliases +
@@ -249,6 +271,10 @@ class MfFactionCommand(private val plugin: MedievalFactions) : CommandExecutor, 
     private fun nativePermitted(sender: CommandSender, alias: String): Boolean {
         val entries = NativeCommandHelp.catalog(plugin)
         return when (alias.lowercase()) {
+            in areaAliases -> NativeCommandHelp.canUse(sender, "/f area", entries)
+            in rivalAliases -> NativeCommandHelp.canUse(sender, "/f rival", entries)
+            in unrivalAliases -> NativeCommandHelp.canUse(sender, "/f unrival", entries)
+            in vassalageAliases -> NativeCommandHelp.canUse(sender, "/f vassalage", entries)
             in helpAliases -> NativeCommandHelp.canUse(sender, "/f help", entries)
             in createAliases -> NativeCommandHelp.canUse(sender, "/f create", entries)
             in claimAliases -> NativeCommandHelp.canUse(sender, "/f claim", entries)
@@ -316,6 +342,8 @@ class MfFactionCommand(private val plugin: MedievalFactions) : CommandExecutor, 
     override fun onCommand(sender: CommandSender, command: Command, label: String, args: Array<out String>): Boolean {
         if (args.isEmpty()) return factionHelpCommand.onCommand(sender, command, label, emptyArray())
         val protectedVerb = when (args.first().lowercase()) {
+            in rivalAliases -> "rival"
+            in unrivalAliases -> "unrival"
             in transferAliases -> "transfer"
             in heirAliases -> "heir"
             in kickAliases -> "kick"
@@ -335,8 +363,11 @@ class MfFactionCommand(private val plugin: MedievalFactions) : CommandExecutor, 
             in createAliases -> factionCreateCommand.onCommand(sender, command, label, args.drop(1).toTypedArray())
             in claimAliases -> factionClaimCommand.onCommand(sender, command, label, args.drop(1).toTypedArray())
             in lawAliases -> factionLawCommand.onCommand(sender, command, label, args.drop(1).toTypedArray())
+            in areaAliases -> factionAreaCommand.onCommand(sender, command, label, args.drop(1).toTypedArray())
             in allyAliases -> factionAllyCommand.onCommand(sender, command, label, args.drop(1).toTypedArray())
             in breakAllianceAliases -> factionBreakAllianceCommand.onCommand(sender, command, label, args.drop(1).toTypedArray())
+            in rivalAliases -> factionRivalCommand.onCommand(sender, command, label, args.drop(1).toTypedArray())
+            in unrivalAliases -> factionUnrivalCommand.onCommand(sender, command, label, args.drop(1).toTypedArray())
             in inviteAliases -> factionInviteCommand.onCommand(sender, command, label, args.drop(1).toTypedArray())
             in joinAliases -> factionJoinCommand.onCommand(sender, command, label, args.drop(1).toTypedArray())
             in declareWarAliases -> factionDeclareWarCommand.onCommand(sender, command, label, args.drop(1).toTypedArray())
@@ -364,6 +395,7 @@ class MfFactionCommand(private val plugin: MedievalFactions) : CommandExecutor, 
             in declineVassalizationAliases -> factionDeclineVassalizationCommand.onCommand(sender, command, label, args.drop(1).toTypedArray())
             in grantIndependenceAliases -> factionGrantIndependenceCommand.onCommand(sender, command, label, args.drop(1).toTypedArray())
             in declareIndependenceAliases -> factionDeclareIndependenceCommand.onCommand(sender, command, label, args.drop(1).toTypedArray())
+            in vassalageAliases -> factionVassalageCommand.onCommand(sender, command, label, args.drop(1).toTypedArray())
             in kickAliases -> factionKickCommand.onCommand(sender, command, label, args.drop(1).toTypedArray())
             in mapAliases -> factionMapCommand.onCommand(sender, command, label, args.drop(1).toTypedArray())
             in setHomeAliases -> factionSetHomeCommand.onCommand(sender, command, label, args.drop(1).toTypedArray())
@@ -420,8 +452,11 @@ class MfFactionCommand(private val plugin: MedievalFactions) : CommandExecutor, 
             in helpAliases -> factionHelpCommand.onTabComplete(sender, command, label, args.drop(1).toTypedArray())
             in createAliases -> factionCreateCommand.onTabComplete(sender, command, label, args.drop(1).toTypedArray())
             in lawAliases -> factionLawCommand.onTabComplete(sender, command, label, args.drop(1).toTypedArray())
+            in areaAliases -> factionAreaCommand.onTabComplete(sender, command, label, args.drop(1).toTypedArray())
             in allyAliases -> factionAllyCommand.onTabComplete(sender, command, label, args.drop(1).toTypedArray())
             in breakAllianceAliases -> factionBreakAllianceCommand.onTabComplete(sender, command, label, args.drop(1).toTypedArray())
+            in rivalAliases -> factionRivalCommand.onTabComplete(sender, command, label, args.drop(1).toTypedArray())
+            in unrivalAliases -> factionUnrivalCommand.onTabComplete(sender, command, label, args.drop(1).toTypedArray())
             in inviteAliases -> factionInviteCommand.onTabComplete(sender, command, label, args.drop(1).toTypedArray())
             in joinAliases -> factionJoinCommand.onTabComplete(sender, command, label, args.drop(1).toTypedArray())
             in declareWarAliases -> factionDeclareWarCommand.onTabComplete(sender, command, label, args.drop(1).toTypedArray())
@@ -449,6 +484,7 @@ class MfFactionCommand(private val plugin: MedievalFactions) : CommandExecutor, 
             in declineVassalizationAliases -> factionDeclineVassalizationCommand.onTabComplete(sender, command, label, args.drop(1).toTypedArray())
             in grantIndependenceAliases -> factionGrantIndependenceCommand.onTabComplete(sender, command, label, args.drop(1).toTypedArray())
             in declareIndependenceAliases -> factionDeclareIndependenceCommand.onTabComplete(sender, command, label, args.drop(1).toTypedArray())
+            in vassalageAliases -> factionVassalageCommand.onTabComplete(sender, command, label, args.drop(1).toTypedArray())
             in kickAliases -> factionKickCommand.onTabComplete(sender, command, label, args.drop(1).toTypedArray())
             in mapAliases -> factionMapCommand.onTabComplete(sender, command, label, args.drop(1).toTypedArray())
             in setHomeAliases -> factionSetHomeCommand.onTabComplete(sender, command, label, args.drop(1).toTypedArray())

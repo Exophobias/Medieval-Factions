@@ -180,10 +180,16 @@ Operators can force join any faction:
 
 **Option 1: Radius Claim**
 
-Claim multiple chunks in a square area:
+Claim the chunks within a radius of the one you are standing in (a circle, not a square):
 ```
 /f claim [radius]
-/f claim 2  (claims a 5x5 chunk area)
+/f claim 2  (claims the 13 chunks within 2 chunks of yours)
+```
+
+Or claim a square or rectangle centred on your chunk, giving the side lengths in chunks:
+```
+/f claim square 3        (claims a 3x3 chunk area)
+/f claim rectangle 5 2   (claims 5 chunks east-west by 2 north-south)
 ```
 
 **Option 2: Auto-Claim**
@@ -202,6 +208,8 @@ Fill unclaimed gaps surrounded by your claims:
 /f claim fill
 ```
 
+> **Protected regions:** on servers that turn on `worldGuard.blockClaimsInRegions`, chunks that overlap a WorldGuard region (spawn, a market, a road) cannot be claimed. A radius or fill claim skips them and says how many were skipped; autoclaim walks over them. See [CONFIG.md](CONFIG.md#worldguard-integration).
+
 #### Setting Your Faction Home
 
 1. **Stand where you want your home** (must be in claimed territory):
@@ -213,6 +221,8 @@ Fill unclaimed gaps surrounded by your claims:
    ```
    /f home
    ```
+
+3. **Respawning at home:** on servers that turn on `factions.respawnAtFactionHome`, members who die respawn at the faction home. A bed or respawn anchor still comes first. Servers can also make dying the only way home by taking away `mf.home`, which blocks `/f home` but not the respawn. See the [FAQ](FAQ.md#can-dying-be-the-only-way-to-reach-the-faction-home).
 
 #### Unclaiming Land
 
@@ -226,6 +236,7 @@ If you need to unclaim:
 **Tips:**
 - Claim strategically - create a buffer zone around your important structures
 - Claim contiguously if server requires it (`contiguousClaims` in config)
+- Some chunks may be unclaimable (`blockedClaimChunks`), and new claims may have to stay within a set distance of your existing land (`maxClaimDistance`)
 - Remember: you lose claims if faction power drops too low
 
 #### Who Can Claim and Unclaim
@@ -331,7 +342,7 @@ Chest boats, storage minecarts and stocked mounts cannot cross a peaceful embass
 A new faction has three roles. New members get the Member role.
 - **Member** - only the faction permissions that are on by default for every role: going to the faction home, inviting players, listing the laws, members and roles, viewing the flags, the faction's info and stats, and the faction chat history. Everything else is refused until the role is granted it, including claiming and unclaiming land, setting the home, adding, editing or removing laws, requesting alliances, declaring war, setting flags, renaming the faction, managing roles, vassalizing, kicking members, unclaiming all land and disbanding.
 - **Officer** - the Member role's permissions, plus requesting alliances, declaring war, making peace, setting the faction home, kicking members, creating roles, approving and denying applications, and managing the Member role.
-- **Owner** - every faction permission except bypassing locks (`BYPASS_LOCKS`), which must be granted explicitly. In a faction created before `TOGGLE_AUTOUNCLAIM` existed, a role with no setting of its own for it follows its `TOGGLE_AUTOCLAIM` setting, so the Owner can toggle autounclaim there too.
+- **Owner** - every faction permission except bypassing locks (`BYPASS_LOCKS`), which must be granted explicitly. In a faction created before `TOGGLE_AUTOUNCLAIM` existed, a role with no setting of its own for it follows its `TOGGLE_AUTOCLAIM` setting, so the Owner can toggle autounclaim there too. Likewise, a role with no setting of its own for `MANAGE_LOCKED_AREAS` follows its `CLAIM` setting. Permissions added by add-on plugins are granted to the Owner role automatically, along with the right to grant them to other roles, unless the Owner role has its own setting for one; other roles start with the add-on's default. The Owner role is the role named `Owner`, so a renamed Owner role loses this.
 
 Permission names are upper case and must be given exactly, for example `CLAIM`, `INVITE` or `ADD_LAW`; `/f role setpermission Member claim allow` is refused as an invalid permission.
 
@@ -450,6 +461,7 @@ If relations deteriorate:
 **Before Declaring War:**
 
 1. **Check server PVP rules** - Some servers require wars for PVP between factions.
+   You do not need to name a faction as a rival (`/f rival`) before declaring war on it. A rivalry is for show only; see the [FAQ](FAQ.md#rivalry).
 
 2. **Assess the situation:**
    - Check enemy faction power: `/f power [FactionName]`
@@ -565,7 +577,10 @@ If enemy faction is disbanded or surrenders, war ends automatically.
 /f flag set liegeChainCanInteractWithLand true    (for vassals)
 ```
 
+All of these are also available under one command, `/f vassalage`: `offer`, `accept`, `decline`, `revolt` and `release` do the same as `vassalize`, `swearfealty`, `declinevassalization`, `declareindependence` and `grantindependence`. See [COMMANDS.md](COMMANDS.md#vassalage-system).
+
 **As a Liege:**
+- Withdraw an offer that has not been accepted yet: `/f vassalage rescind [FactionName]`
 - Grant independence to a vassal: `/f grantindependence [VassalName]`
 - Coordinate with vassals using vassal chat: `/f chat vassals`
 
@@ -711,11 +726,53 @@ If you make a mistake:
 2. Right-click the locked block
 3. Right-click the player to revoke access from
 
+**Grant access to a faction role:**
+1. View the block's accessors: `/accessors list`, then right-click the locked block
+2. Click **Add role** and type the role's name, or run `/accessors add [x] [y] [z] role [role]` directly
+3. To take it away again, click the ✖ next to the role in the list, or run `/accessors remove [x] [y] [z] role [role]`
+
+Only roles of the lock owner's own faction can be added. Access follows the role, so a new Officer can open the Officers' chest straight away, and a demoted one no longer can.
+
+```mermaid
+flowchart TD
+    A[Player right-clicks a locked block] --> B{Locked it?}
+    B -- yes --> OK[Opens]
+    B -- no --> C{On the access list by name?}
+    C -- yes --> OK
+    C -- no --> D{"In the lock owner's faction, holding a role on the block's role list?"}
+    D -- yes --> OK
+    D -- no --> E{"mf.bypass with /f bypass on, or a BYPASS_LOCKS role?"}
+    E -- yes --> W[Opens, with a bypass warning]
+    E -- no --> X[Refused: the block is locked]
+```
+
 **Who can open and break a locked block:**
-- Only the player who locked the block and the players on its access list can open it. This holds inside a claim too: an accessor from another faction, such as an ally, can open the block even though they cannot use anything else in the claim.
+- Only the player who locked the block, the players on its access list, and members of the lock owner's faction who hold a role on its role list can open it. This holds inside a claim too: an accessor from another faction, such as an ally, can open the block even though they cannot use anything else in the claim.
 - Everyone else is refused, including other members of the faction that owns the claim.
 - A server operator with the `mf.bypass` permission who has turned on `/f bypass` can open any locked block, and is warned. So can a player whose faction role has the `BYPASS_LOCKS` permission.
 - Only the player who locked the block can break it, which also removes the lock. Other players are refused, unless they have `mf.force.unlock` and could break blocks at that spot anyway (for example as a member of the owning faction, or with `/f bypass` on).
+
+**Locking armour stands and item frames:**
+
+Armour stands and item frames (glow item frames included) can be locked the same way: run `/lock` and right-click the armour stand or frame. The same rules apply as for blocks: you must be in a faction, the entity must stand in your faction's territory, and the lock is removed if the land is unclaimed or you leave the faction. `/unlock`, `/accessors list`, `/accessors add` and `/accessors remove` work on them by right-clicking them too.
+
+- Players with access (the owner and the access list) can use the entity: put on or take off armour, put an item in a frame, rotate it, or knock the item out of it.
+- Only the owner can break the armour stand or knock the frame off its wall, which also removes the lock. Other players need `mf.force.unlock`. Arrows and other projectiles count as the player who shot them.
+- Everyone else is refused, including members of the owning faction. `/f bypass` with `mf.bypass`, and the `BYPASS_LOCKS` role permission, let a player use a locked entity, with a warning, as for blocks.
+- Damage that does not come from a player, such as a creeper explosion, is not stopped by the lock, just as explosions are not stopped by block locks.
+
+```mermaid
+flowchart TD
+    A[A player acts on a locked armour stand or item frame] --> K{What kind of action?}
+    K -- "right-click, armour swap,<br/>knock the item out of a frame" --> U{Owner or on the access list?}
+    U -- yes --> OK[Allowed]
+    U -- no --> B{"/f bypass with mf.bypass,<br/>or a BYPASS_LOCKS role?"}
+    B -- yes --> W[Allowed, with a warning]
+    B -- no --> X[Refused: locked by the owner]
+    K -- "break the stand,<br/>knock the frame off the wall" --> O{Owner, or mf.force.unlock?}
+    O -- yes --> R[Broken, and the lock is removed]
+    O -- no --> X
+```
 
 **Lock Tips:**
 - Lock your personal chests to prevent faction member theft
@@ -724,6 +781,32 @@ If you make a mistake:
 - Grant access to trusted faction members
 - Use locks for role-based access control (officers only, etc.)
 - Admins can force unlock blocks with `mf.force.unlock`
+
+**Locked areas:**
+
+A lock protects one block, but a wall can be broken around it. A locked area protects a whole room: inside it, only the players and roles you list may place, break or use blocks, even if they are members of your faction.
+
+1. Stand on one corner and run `/f area pos1`, then stand on the opposite corner and run `/f area pos2`. Each command marks the exact block you are standing on; corners do not snap to chunk borders. The area covers only the height between the two corners, so include the floor and ceiling.
+2. Run `/f area create vault`. Every chunk of the area must be claimed by your faction.
+3. Give access: `/f area add vault Steve`, or `/f area add vault role Officer` for every Officer. Each area has its own list, so a vault can admit Officers while an armoury admits Guards.
+4. `/f area list` shows your areas, and `/f area delete vault` removes one you no longer need.
+
+A faction can have as many areas as it needs, each with its own name. Locked areas do not replace block locks: `/f lock` still protects single blocks, and a player listed on a locked chest inside an area can still open it. More answers are in the [FAQ](FAQ.md#locked-areas).
+
+Setting areas up needs the `MANAGE_LOCKED_AREAS` role permission, which the Owner has. Members with that permission, and players with `/f bypass` on, are never refused inside an area. Areas do not stop players from walking in, and they do not protect armour stands, item frames or other entities; they cover placing, breaking and using blocks (doors, chests, buttons and so on).
+
+```mermaid
+flowchart TD
+    A[A player places, breaks or uses a block] --> C{"Allowed by the claim?<br/>(member, or ally with access)"}
+    C -- no --> T[Refused by territory protection]
+    C -- yes --> L{Inside one of the claim faction's locked areas?}
+    L -- no --> OK[Allowed]
+    L -- yes --> M{"Role has MANAGE_LOCKED_AREAS,<br/>or /f bypass on?"}
+    M -- yes --> OK
+    M -- no --> P{"Listed by name, or holds a listed role,<br/>in every area containing the block?"}
+    P -- yes --> OK
+    P -- no --> X[Refused: locked area]
+```
 
 ---
 
@@ -763,6 +846,30 @@ This displays all laws with their numbers.
 ```
 
 The laws in between shift up or down by one. The new number must be between 1 and the number of laws the faction has.
+
+**Grouping Laws into Sections:**
+
+```
+/f law section [number] [section]
+/f law section 2 Trade
+/f law section 4 Warfare
+/f law section 4
+```
+
+A section is a free-text label on a law. `/f law list` shows the laws without a section first, exactly as before, then one heading per section with its laws underneath. Leaving out the section name (the last line above) takes the law out of its section. Law numbers stay global: law 4 is still law 4 in whichever section it sits, so `/f law edit`, `/f law move` and `/f law remove` keep working the same way.
+
+```mermaid
+flowchart TD
+    L["Laws in number order<br/>1. No griefing<br/>2. Tax is 10% (Trade)<br/>3. Help defend (no section)<br/>4. No raids in truce (Warfare)<br/>5. Market on Sundays (Trade)"]
+    L --> U["Laws with no section first<br/>1. No griefing<br/>3. Help defend"]
+    L --> T["Trade:<br/>2. Tax is 10%<br/>5. Market on Sundays"]
+    L --> W["Warfare:<br/>4. No raids in truce"]
+    U --> O["/f law list output, ten lines a page<br/>(headings count as lines)"]
+    T --> O
+    W --> O
+```
+
+Sections appear in the order of their lowest-numbered law, so `/f law move` also controls the order of the sections.
 
 **Removing Laws:**
 
@@ -979,6 +1086,7 @@ While a duel lasts:
 3. **Be strategic** - Form alliances that benefit your goals
 4. **Stay informed** - Use `/f list` and `/f who` regularly
 5. **Prepare for conflict** - Even in peace, be ready for war
+6. **Name your rivals** - `/f rival [faction]` lists a faction under "Rivals" in your `/f info` and tells them. It is one-sided and changes no rules: no war, protection or power effect, and it is not needed to declare war. `/f unrival [faction]` ends it.
 
 ### Defense
 
@@ -1039,7 +1147,7 @@ While a duel lasts:
 
 1. **In-game help**: `/f help`
 2. **Server staff**: Ask moderators or admins
-3. **Documentation**: Read [COMMANDS.md](COMMANDS.md), [CONFIG.md](CONFIG.md), [FACTION_FLAGS.md](FACTION_FLAGS.md)
+3. **Documentation**: Read the [FAQ](FAQ.md), [COMMANDS.md](COMMANDS.md), [CONFIG.md](CONFIG.md), [FACTION_FLAGS.md](FACTION_FLAGS.md)
 4. **Support Discord**: Check README.md for Discord link
 5. **Bug reports**: Submit issues on GitHub
 

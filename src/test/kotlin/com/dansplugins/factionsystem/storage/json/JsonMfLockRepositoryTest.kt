@@ -2,11 +2,15 @@ package com.dansplugins.factionsystem.storage.json
 
 import com.dansplugins.factionsystem.MedievalFactions
 import com.dansplugins.factionsystem.area.MfBlockPosition
+import com.dansplugins.factionsystem.faction.role.MfFactionRoleId
 import com.dansplugins.factionsystem.failure.OptimisticLockingFailureException
 import com.dansplugins.factionsystem.locks.MfLockedBlock
 import com.dansplugins.factionsystem.locks.MfLockedBlockId
+import com.dansplugins.factionsystem.locks.MfLockedEntity
 import com.dansplugins.factionsystem.player.MfPlayerId
+import com.google.gson.JsonParser
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -139,5 +143,91 @@ class JsonMfLockRepositoryTest {
     fun `returns null for an unknown lock`() {
         assertNull(repository.getLockedBlock(MfLockedBlockId.generate()))
         assertTrue(repository.getLockedBlocks().isEmpty())
+    }
+
+    @Test
+    fun `round trips role accessors`() {
+        val roles = listOf(MfFactionRoleId.generate(), MfFactionRoleId.generate())
+
+        val saved = repository.upsert(lockedBlock().copy(accessorRoleIds = roles))
+
+        assertEquals(roles, repository.getLockedBlock(saved.id)?.accessorRoleIds)
+        assertEquals(roles, repository.getLockedBlocks().single().accessorRoleIds)
+    }
+
+    /**
+     * A locks.json written before role accessors existed (#1569) has no accessorRoleIds field. Gson
+     * would leave the non-null list null; the lock must load with its accessors and no role accessors.
+     */
+    @Test
+    fun `reads a lock written before role accessors existed`() {
+        val accessor = MfPlayerId(UUID.randomUUID().toString())
+        val saved = repository.upsert(lockedBlock(accessors = listOf(accessor)))
+        val file = tempDir.resolve("locks.json").toFile()
+        val json = JsonParser.parseString(file.readText()).asJsonObject
+        json.getAsJsonArray("locks").forEach { it.asJsonObject.remove("accessorRoleIds") }
+        file.writeText(json.toString())
+        assertFalse(file.readText().contains("accessorRoleIds"), "the file must be in the old format")
+
+        val reloaded = JsonMfLockRepository(plugin, JsonStorageManager(plugin, tempDir.toString()))
+        val read = reloaded.getLockedBlock(saved.id)
+
+        assertNotNull(read)
+        assertEquals(listOf(accessor), read?.accessors)
+        assertEquals(emptyList<MfFactionRoleId>(), read?.accessorRoleIds)
+        assertEquals(emptyList<MfFactionRoleId>(), reloaded.getLockedBlocks().single().accessorRoleIds)
+    }
+
+    // --- locked entities (#1679) ---
+
+    private fun lockedEntity(entityId: UUID = UUID.randomUUID(), accessors: List<MfPlayerId> = emptyList()) = MfLockedEntity(
+        entityId = entityId,
+        worldId = worldId,
+        chunkX = 0,
+        chunkZ = 0,
+        playerId = MfPlayerId(UUID.randomUUID().toString()),
+        accessors = accessors
+    )
+
+    @Test
+    fun `round trips a locked entity`() {
+        val accessor = MfPlayerId(UUID.randomUUID().toString())
+        val saved = repository.upsertLockedEntity(lockedEntity(accessors = listOf(accessor)))
+        assertEquals(1, saved.version)
+
+        val read = JsonMfLockRepository(plugin, JsonStorageManager(plugin, tempDir.toString())).getLockedEntities().single()
+        assertEquals(saved, read)
+        assertEquals(listOf(accessor), read.accessors)
+    }
+
+    @Test
+    fun `rejects a stale locked entity and a second lock on the same entity`() {
+        val saved = repository.upsertLockedEntity(lockedEntity())
+        repository.upsertLockedEntity(saved.copy(accessors = listOf(MfPlayerId(UUID.randomUUID().toString()))))
+
+        assertThrows<OptimisticLockingFailureException> { repository.upsertLockedEntity(saved) }
+        assertThrows<OptimisticLockingFailureException> { repository.upsertLockedEntity(lockedEntity(entityId = saved.entityId)) }
+        assertEquals(2, repository.getLockedEntities().single().version)
+    }
+
+    @Test
+    fun `deletes a locked entity by entity id and leaves block locks alone`() {
+        val block = repository.upsert(lockedBlock())
+        val doomed = repository.upsertLockedEntity(lockedEntity())
+        val kept = repository.upsertLockedEntity(lockedEntity())
+
+        repository.deleteLockedEntity(doomed.entityId)
+        assertThrows<OptimisticLockingFailureException> { repository.upsertLockedEntity(doomed) }
+
+        assertEquals(listOf(kept.entityId), repository.getLockedEntities().map { it.entityId })
+        assertNotNull(repository.getLockedBlock(block.id))
+    }
+
+    @Test
+    fun `storage written before entity locks existed has none`() {
+        repository.upsert(lockedBlock())
+
+        assertTrue(repository.getLockedEntities().isEmpty())
+        assertEquals(1, repository.getLockedBlocks().size)
     }
 }

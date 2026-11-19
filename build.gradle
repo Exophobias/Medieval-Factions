@@ -8,10 +8,10 @@ plugins {
 
 group = "com.dansplugins"
 // Keep the published API coordinate used by the Patriam consumer graph for this upstream merge.
-// The upstream source base is 10.0.1-SNAPSHOT; a coordinated coordinate bump is a separate release.
+// The upstream source base is 11.0.1-SNAPSHOT; a coordinated coordinate bump is a separate release.
 version = "5.9.0-patriam.1-SNAPSHOT"
 // The pinned compile/publication coordinate stays compatible; shipped gameplay has its own release.
-def pluginVersion = "5.9.0-patriam.8-SNAPSHOT"
+def pluginVersion = "5.9.0-patriam.9-SNAPSHOT"
 
 // Reject missing/changed thin contracts before any repository resolution (including Docker builds).
 ["patriamwelcome-2.1.1.jar": "2a1bd17ec7a0a017fa0821dc583fc98173faaed88f97f6b49547673cd31a34d0",
@@ -50,6 +50,13 @@ repositories {
     maven { url 'https://repo.maven.apache.org/maven2/' }
     maven { url 'https://repo.rpkit.com/repository/maven-public/' }
     maven {
+        // WorldGuard and WorldEdit (optional claim-blocking integration, #1630)
+        url 'https://maven.enginehub.org/repo/'
+        content {
+            includeGroupByRegex 'com\\.sk89q\\..*'
+        }
+    }
+    maven {
         url 'https://jitpack.io'
         content {
             includeGroupByRegex 'com\\.github\\..*'
@@ -66,7 +73,8 @@ dependencies {
     testImplementation("com.github.exophobias:patriamwelcome:2.1.1") { transitive = false }
     implementation 'me.clip:placeholderapi:2.11.6'
     implementation "org.spigotmc:spigot-api:${spigotVersion}"
-    implementation 'us.dynmap:dynmap-api:2.2'
+    implementation 'us.dynmap:dynmap-api:3.8'
+    implementation 'us.dynmap:DynmapCoreAPI:3.8'
     implementation 'org.bstats:bstats-bukkit:3.0.0'
     implementation platform("dev.forkhandles:forkhandles-bom:2.2.0.0")
     implementation 'dev.forkhandles:result4k'
@@ -92,6 +100,28 @@ dependencies {
     implementation 'com.fasterxml.jackson.core:jackson-databind:2.15.3'
     implementation 'com.fasterxml.jackson.module:jackson-module-kotlin:2.15.3'
     jooqGenerator 'org.jooq:jooq-meta-extensions:3.19.1'
+
+    // Slimefun is an optional soft dependency (#1750), compiled against and never shaded (Slimefun is GPL).
+    // Slimefun relocates its protection API (dough) into its own jar, so the integration is compiled against
+    // Slimefun's shaded jar, which JitPack builds from the RC-37 tag. Transitive dependencies are skipped:
+    // they are Slimefun's own provided-scope plugins. The relocated package has not changed since, so the
+    // module also loads on current Slimefun development builds.
+    compileOnly('com.github.Slimefun:Slimefun4:RC-37') { transitive = false }
+    testImplementation('com.github.Slimefun:Slimefun4:RC-37') { transitive = false }
+    // WorldGuard is an optional soft dependency (#1630): compiled against, never shaded. Transitive
+    // dependencies are skipped because they pull Paper/Spigot artifacts this build already provides.
+    // 7.0.9 / 7.2.14 are the newest releases built for Java 17; the region API used is unchanged
+    // through 7.0.x, so the integration runs against newer WorldGuard 7 servers too.
+    compileOnly('com.sk89q.worldguard:worldguard-core:7.0.9') { transitive = false }
+    testImplementation('com.sk89q.worldguard:worldguard-core:7.0.9') { transitive = false }
+    compileOnly('com.sk89q.worldguard:worldguard-bukkit:7.0.9') { transitive = false }
+    testImplementation('com.sk89q.worldguard:worldguard-bukkit:7.0.9') { transitive = false }
+    compileOnly('com.sk89q.worldedit:worldedit-core:7.2.14') { transitive = false }
+    testImplementation('com.sk89q.worldedit:worldedit-core:7.2.14') { transitive = false }
+    compileOnly('com.sk89q.worldedit:worldedit-bukkit:7.2.14') { transitive = false }
+    testImplementation('com.sk89q.worldedit:worldedit-bukkit:7.2.14') { transitive = false }
+    // WorldGuard's region classes reference WorldEdit's text API at construction, so the tests need it too
+    testImplementation('com.sk89q.worldedit.worldedit-libs:core:7.2.14') { transitive = false }
 
     // Use the Kotlin JUnit 5 integration.
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")
@@ -168,7 +198,7 @@ import org.apache.tools.ant.filters.ReplaceTokens
 
 def resourceTokens = [
         'version': pluginVersion,
-        'upstreamVersion': '10.0.1-SNAPSHOT'
+        'upstreamVersion': '11.0.1-SNAPSHOT'
 ]
 
 processResources {

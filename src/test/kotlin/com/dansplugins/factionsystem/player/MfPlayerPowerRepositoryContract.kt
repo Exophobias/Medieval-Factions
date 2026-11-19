@@ -35,6 +35,26 @@ abstract class MfPlayerPowerRepositoryContract {
     )
 
     @Test
+    fun `fixed power and personal maxima survive optional leader caps in both stores`() {
+        plugin.config.set("players.leaderMaxPower", 30.0)
+        val pinned = repository.upsert(player(80.0, 50.0).copy(fixedPower = 80.0))
+        val personal = repository.upsert(player(45.0, 50.0))
+        val leader = repository.upsert(player(45.0))
+        val leaders = setOf(pinned.id, personal.id, leader.id)
+        repository.clampPowerToMax(leaders)
+        assertEquals(80.0, repository.getPlayer(pinned.id)!!.power)
+        assertEquals(45.0, repository.getPlayer(personal.id)!!.power)
+        assertEquals(30.0, repository.getPlayer(leader.id)!!.power)
+        repeat(16) { repository.increaseOnlinePlayerPower(leaders.toList(), leaders) }
+        assertTrue(repository.getPlayer(personal.id)!!.power > 45.0)
+        assertTrue(repository.getPlayer(personal.id)!!.power <= 50.0)
+        repository.decreaseOfflinePlayerPower(emptyList(), leaders)
+        assertEquals(pinned, reopenPowerRepository().getPlayer(pinned.id))
+        assertEquals(80.0, pinned.effectiveMaxPower(plugin))
+        assertEquals(50.0, pinned.copy(fixedPower = null).effectiveMaxPower(plugin))
+    }
+
+    @Test
     fun `max power overrides survive insert update clear and reopening without changing current power`() {
         val initial = repository.upsert(player(40.0, 50.0).copy(isBypassEnabled = true, isBypassWarningMuted = true))
         assertEquals(initial, reopenPowerRepository().getPlayer(initial.id))

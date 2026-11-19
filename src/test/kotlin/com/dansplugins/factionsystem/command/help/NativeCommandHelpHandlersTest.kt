@@ -221,19 +221,55 @@ class NativeCommandHelpHandlersTest {
         verify(server, never()).scheduler
     }
 
+    @Test fun claimShapesNeedTheirOwnGrantAndStaffOverridesNeedBothNodes() {
+        val root = MfFactionCommand(plugin)
+        permissions += setOf("mf.help", "mf.claim", "mf.claim.show", "mf.force.declarewar")
+        val claim = MfFactionClaimCommand(plugin)
+        val initial = claim.onTabComplete(sender, command, "f", arrayOf(""))
+        assertTrue("circle" in initial && "show" in initial)
+        assertFalse("square" in initial || "rectangle" in initial)
+        run(claim, "square", "3")
+        assertTrue(text.single().contains("NoPermission"))
+        permissions += setOf("mf.claim.square", "mf.rival", "mf.law.section")
+        clear(); run(claim, "help")
+        assertTrue(rows().any { "claim square" in it })
+        assertFalse(rows().any { "<faction>" in it || "rectangle" in it })
+        clear(); run(root, "help", "staff")
+        assertEquals(listOf("§cYou may not use that."), text)
+        permissions += "mf.declarewar"
+        clear(); run(root, "help", "staff")
+        assertTrue(rows().single().contains("declarewar <faction> <target>"))
+    }
+
+    @Test fun areaHelpIsStaffOnlyAndVassalageListsOnlyPermittedActions() {
+        val root = MfFactionCommand(plugin)
+        permissions += setOf("mf.help", "mf.vassalize")
+        run(root, "vassalage", "help")
+        assertEquals(setOf("/f vassalage offer <faction>", "/f vassalage rescind <faction>"), rows().map { it.substringBefore(" - ") }.toSet())
+        assertFalse("area" in root.onTabComplete(sender, command, "f", arrayOf("")).orEmpty())
+        permissions += "mf.area"
+        clear(); run(root, "area", "help")
+        assertTrue(text.first().contains("Staff"))
+        assertEquals(7, rows().size)
+        assertTrue(rows().all { it.startsWith("/f area") })
+    }
+
     @Test fun forcePowerGrantOffersAllNativePowerAliasesWithoutOtherStaffTools() {
         permissions += setOf("mf.help", "mf.force.power")
         val factions = MfFactionCommand(plugin)
         val power = MfPowerCommand(plugin)
         run(factions, "help", "staff")
-        assertEquals(7, rows().size)
+        assertEquals(8, rows().size)
         assertTrue(rows().all { it.startsWith("/f fillpower") || it.startsWith("/f setpower") || it.startsWith("/f setmaxpower") || it.startsWith("/power") })
         assertFalse(rows().any { "bonuspower" in it || "admin " in it })
+        assertTrue(text.last().contains("/f help"))
+        clear(); run(factions, "help", "staff", "2")
+        assertEquals(1, rows().size)
         assertTrue(text.last().all { it == '-' })
         assertTrue(factions.onTabComplete(sender, command, "f", arrayOf("")).orEmpty().containsAll(listOf("fillpower", "setpower", "setmaxpower")))
         assertTrue(power.onTabComplete(sender, command, "power", arrayOf("")).orEmpty().containsAll(listOf("set", "fill", "setmax")))
         clear(); run(power, "help", "staff", "99")
-        assertEquals(3, rows().size)
+        assertEquals(5, rows().size)
         assertTrue(text.first().contains("Staff")); assertTrue(text.last().all { it == '-' })
     }
 }

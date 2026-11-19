@@ -109,6 +109,8 @@ class EntityInteractionProtectionTest {
         `when`(services.playerService).thenReturn(players)
         `when`(services.claimService).thenReturn(claims)
         `when`(services.factionService).thenReturn(factions)
+        `when`(services.lockService).thenReturn(mock(com.dansplugins.factionsystem.locks.MfLockService::class.java))
+        `when`(services.interactionService).thenReturn(mock(com.dansplugins.factionsystem.interaction.MfInteractionService::class.java))
         config = YamlConfiguration()
         `when`(plugin.config).thenReturn(config)
         val server = mock(Server::class.java)

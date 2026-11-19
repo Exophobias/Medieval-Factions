@@ -9,12 +9,14 @@ import com.dansplugins.factionsystem.faction.MfFactionService
 import com.dansplugins.factionsystem.gate.MfGateService
 import com.dansplugins.factionsystem.interaction.MfInteractionService
 import com.dansplugins.factionsystem.law.MfLawService
+import com.dansplugins.factionsystem.lockedarea.MfLockedAreaService
 import com.dansplugins.factionsystem.locks.MfLockService
 import com.dansplugins.factionsystem.map.MapService
 import com.dansplugins.factionsystem.notification.MfNotificationService
 import com.dansplugins.factionsystem.player.MfPlayerService
 import com.dansplugins.factionsystem.potion.MfPotionService
 import com.dansplugins.factionsystem.relationship.MfFactionRelationshipService
+import com.dansplugins.factionsystem.relationship.rival.MfFactionRivalService
 import com.dansplugins.factionsystem.teleport.MfTeleportService
 import com.dansplugins.factionsystem.warend.WarEndOutboxRepository
 
@@ -35,5 +37,7 @@ class Services(
     val teleportService: MfTeleportService,
     val mapService: MapService?,
     val approvalRequestService: MfApprovalRequestService,
-    val warEndOutboxRepository: WarEndOutboxRepository
+    val warEndOutboxRepository: WarEndOutboxRepository,
+    val factionRivalService: MfFactionRivalService,
+    val lockedAreaService: MfLockedAreaService
 )

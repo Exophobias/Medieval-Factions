@@ -106,10 +106,11 @@ class MfPowerEditingCommandTest {
         `when`(plugin.services).thenReturn(services)
         `when`(services.playerService).thenReturn(playerService)
         `when`(playerService.getPlayer(currentPlayer.id)).thenAnswer { if (playerExists) currentPlayer else null }
-        `when`(playerService.save(anyArg())).thenAnswer {
+        `when`(playerService.update(anyArg(), anyArg())).thenAnswer {
             if (throwOnNextSave) { throwOnNextSave = false; throw IllegalStateException("Write failed") }
             saveFailure?.let { failure -> Failure(failure) } ?: run {
-                currentPlayer = it.getArgument<MfPlayer>(0).copy(version = currentPlayer.version + 1)
+                val edit = it.getArgument<(MfPlayer) -> MfPlayer>(1)
+                currentPlayer = edit(it.getArgument(0)).copy(version = currentPlayer.version + 1)
                 playerExists = true
                 savedPlayers += currentPlayer
                 Success(currentPlayer)
@@ -135,6 +136,34 @@ class MfPowerEditingCommandTest {
     private fun drain() {
         while (asyncTasks.isNotEmpty()) asyncTasks.removeFirst().run()
         while (syncTasks.isNotEmpty()) syncTasks.removeFirst().run()
+    }
+
+    @Test
+    fun fixedAndVariablePowerEditsFollowTheCommandOrderOnBothRoots() {
+        permissions += "mf.force.power"
+        val power = MfPowerCommand(plugin)
+        val factions = MfFactionCommand(plugin)
+        run(power, "setfixed", "Target", "12")
+        run(factions, "setpower", "Target", "18")
+        run(power, "clearfixed", "Target")
+        run(factions, "setpower", "Target", "16")
+        assertEquals(1, asyncTasks.size)
+        drain()
+        assertEquals(listOf(12.0, 12.0, 16.0), savedPlayers.map { it.power })
+        assertEquals(listOf(12.0, null, null), savedPlayers.map { it.fixedPower })
+        assertTrue(messages[1].contains("CommandPowerSetTargetPowerFixed"))
+    }
+
+    @Test
+    fun ordinarySetRefusesFixedPowerInsideTheQueuedEdit() {
+        permissions += "mf.power.set"
+        currentPlayer = currentPlayer.copy(fixedPower = 7.0)
+        val original = currentPlayer
+        assertTrue(run(MfPowerSetCommand(plugin), "Target", "12"))
+        drain()
+        assertEquals(original, currentPlayer)
+        assertTrue(savedPlayers.isEmpty())
+        assertTrue(messages.any { it.contains("CommandPowerSetTargetPowerFixed") })
     }
 
     @Test

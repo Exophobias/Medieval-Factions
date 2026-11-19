@@ -1,6 +1,7 @@
 package com.dansplugins.factionsystem.command.power.set
 
 import com.dansplugins.factionsystem.MedievalFactions
+import com.dansplugins.factionsystem.command.power.FixedPowerPolicy
 import com.dansplugins.factionsystem.command.power.editPowerPlayer
 import com.dansplugins.factionsystem.command.power.knownPowerPlayer
 import com.dansplugins.factionsystem.command.power.powerPlayerSuggestions
@@ -39,6 +40,7 @@ class MfPowerSetCommand(private val plugin: MedievalFactions) : CommandExecutor,
         plugin.editPowerPlayer(
             sender,
             target,
+            fixedPolicy = FixedPowerPolicy.REQUIRE_VARIABLE,
             edit = { it.copy(power = power, powerAtLogout = power) },
             success = {
                 plugin.language[

@@ -64,7 +64,7 @@ import java.util.regex.Pattern;
 public final class ConfigLifecycle {
 
     public static final String VERSION_KEY = "config-version";
-    public static final int CURRENT_VERSION = 7;
+    public static final int CURRENT_VERSION = 8;
     private static final String OLD_DPC_URL = "https://dansplugins.com/api/v1/factions";
     private static final String CURRENT_DPC_URL = "https://api.dansplugins.com/api/v1/factions";
     private static final Pattern DECIMAL_INTEGER = Pattern.compile("0|[1-9][0-9]*");
@@ -73,7 +73,12 @@ public final class ConfigLifecycle {
             "factions.wartimePlaceableBlocks",
             "factions.wartimeBreakableBlocks",
             "factions.wartimeInteractableBlocks",
-            "factions.blockedClaimWorlds"
+            "factions.blockedClaimWorlds",
+            "factions.blockedClaimChunks",
+            "factions.forcedFlags",
+            "chat.prefixWorlds",
+            "worldGuard.exemptRegions",
+            "worldGuard.exemptFlags"
     );
 
     @FunctionalInterface
@@ -247,7 +252,8 @@ public final class ConfigLifecycle {
                     case 3 -> migrateThreeToFour(sourceYaml, schemaFourTemplate(bundledYaml));
                     case 4 -> migrateFourToFive(sourceYaml, schemaFiveTemplate(bundledYaml));
                     case 5 -> migrateFiveToSix(sourceYaml, priorSchemaTemplate(bundledYaml, 6));
-                    case 6 -> migrateSixToSeven(sourceYaml, bundledYaml);
+                    case 6 -> migrateSixToSeven(sourceYaml, priorSchemaTemplate(bundledYaml, 7));
+                    case 7 -> canonicalize(sourceYaml, bundledYaml);
                     default -> null;
                 };
             } catch (RuntimeException failure) {
@@ -448,6 +454,17 @@ public final class ConfigLifecycle {
             throw new IllegalStateException("the bundled configuration must have a mapping root");
         }
         replaceTemplateValue(mapping, VERSION_KEY, version, yaml);
+        if (version < 8) {
+            removeTemplateKey(mapping, "powerScoreboard");
+            removeTemplateKey(mapping, "slimefun");
+            removeTemplateKey(mapping, "worldGuard");
+            int playersIndex = tupleIndex(mapping, "players");
+            if (playersIndex >= 0 && unwrap(mapping.getValue().get(playersIndex).getValueNode()) instanceof MappingNode players) {
+                for (String key : List.of("powerUpdateIntervalMinutes", "disablePowerGainOverTime", "disablePowerDecayOverTime")) removeTemplateKey(players, key);
+            }
+            int chatIndex = tupleIndex(mapping, "chat");
+            if (chatIndex >= 0 && unwrap(mapping.getValue().get(chatIndex).getValueNode()) instanceof MappingNode chat) removeTemplateKey(chat, "prefixWorlds");
+        }
         if (version < 7) {
             removeTemplateKey(mapping, "addons");
             removeTemplateKey(mapping, "update-check");
@@ -459,6 +476,9 @@ public final class ConfigLifecycle {
         Node factions = factionsIndex < 0 ? null
                 : unwrap(mapping.getValue().get(factionsIndex).getValueNode());
         if (factions instanceof MappingNode factionMapping) {
+            if (version < 8) {
+                for (String key : List.of("leaderZeroPowerDisbandsFaction", "minimumRivalryHours", "allowHopperTransfersBetweenSameOwnerLocks", "allowBuildingEverywhere", "preventPortalGenerationInClaims", "claimPowerCost", "claimPowerCostByWorld", "blockedClaimChunks", "maxClaimDistance", "preventConqueringSurroundedChunks", "truceDurationMinutes", "respawnAtFactionHome", "forcedFlags")) removeTemplateKey(factionMapping, key);
+            }
             if (version < 4) {
                 removeTemplateKey(factionMapping, "factionHomeCooldownMinutes");
             }
@@ -470,8 +490,9 @@ public final class ConfigLifecycle {
             if (defaults instanceof MappingNode defaultsMapping) {
                 Node flags = unwrap(defaultsMapping.getValue().get(
                         tupleIndex(defaultsMapping, "flags")).getValueNode());
-                if (flags instanceof MappingNode flagMapping && version < 5) {
-                    removeTemplateKey(flagMapping, "maxEmbassyChunks");
+                if (flags instanceof MappingNode flagMapping) {
+                    if (version < 8) removeTemplateKey(flagMapping, "allowMobGriefing");
+                    if (version < 5) removeTemplateKey(flagMapping, "maxEmbassyChunks");
                 }
             }
         }

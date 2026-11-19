@@ -3,6 +3,7 @@ package com.dansplugins.factionsystem.command.faction.flag
 import com.dansplugins.factionsystem.MedievalFactions
 import com.dansplugins.factionsystem.anyArg
 import com.dansplugins.factionsystem.faction.MfFaction
+import com.dansplugins.factionsystem.faction.MfFactionId
 import com.dansplugins.factionsystem.faction.MfFactionService
 import com.dansplugins.factionsystem.faction.flag.MfFlags
 import com.dansplugins.factionsystem.faction.role.MfFactionRoleId
@@ -76,9 +77,9 @@ class MfEmbassyCapacityFlagCommandTest {
         `when`(factions.getFaction(id)).thenReturn(realm)
         `when`(factions.getFaction("PeerRealm")).thenReturn(realm)
         doAnswer { invocation ->
-            saved = invocation.getArgument(0)
+            saved = invocation.getArgument<(MfFaction) -> MfFaction>(1)(realm)
             Success(saved!!)
-        }.`when`(factions).save(anyArg())
+        }.`when`(factions).update(MfFactionId(eq(realm.id.value) ?: realm.id.value), anyArg())
         doAnswer { invocation ->
             invocation.getArgument<Runnable>(1).run()
             mock(BukkitTask::class.java)

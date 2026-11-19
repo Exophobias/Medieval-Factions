@@ -22,7 +22,7 @@ class FactionRelationshipCreateAttemptEvent(
     isAsync: Boolean
 ) : Event(isAsync), Cancellable {
 
-    enum class Type { ALLY, AT_WAR, VASSAL, LIEGE }
+    enum class Type { ALLY, AT_WAR, VASSAL, LIEGE, RIVAL }
 
     private var cancelled = false
 

@@ -3,7 +3,6 @@ package com.dansplugins.factionsystem.command.faction.claim
 import com.dansplugins.factionsystem.MedievalFactions
 import com.dansplugins.factionsystem.area.MfChunkPosition
 import com.dansplugins.factionsystem.claim.MfClaimedChunk
-import com.dansplugins.factionsystem.claim.MfDemesne
 import com.dansplugins.factionsystem.command.unquote
 import com.dansplugins.factionsystem.exception.WorldClaimBlockedException
 import com.dansplugins.factionsystem.faction.MfFactionId
@@ -20,12 +19,20 @@ import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.logging.Level
 
-class MfFactionClaimCircleCommand(private val plugin: MedievalFactions) : CommandExecutor, TabCompleter {
+/**
+ * Claims the sender's chunk, or an area around it: a circle of chunks within a radius (`/f claim [radius]`,
+ * `/f claim circle [radius]`), a square (`/f claim square <size>`) or a rectangle (`/f claim rectangle <sizeX> <sizeZ>`),
+ * centred on the sender's chunk. Square and rectangle sizes are side lengths in chunks (#1653).
+ */
+class MfFactionClaimCircleCommand(
+    private val plugin: MedievalFactions,
+    private val shape: MfClaimShape = MfClaimShape.CIRCLE
+) : CommandExecutor, TabCompleter {
 
     private val decimalFormat = DecimalFormat("0", DecimalFormatSymbols.getInstance(plugin.language.locale))
 
     override fun onCommand(sender: CommandSender, command: Command, label: String, args: Array<out String>): Boolean {
-        if (!sender.hasPermission("mf.claim.circle") && !sender.hasPermission("mf.claim")) {
+        if (!sender.hasPermission(shape.permission) && (shape != MfClaimShape.CIRCLE || !sender.hasPermission("mf.claim"))) {
             sender.sendMessage("${ChatColor.RED}${plugin.language["CommandFactionClaimNoPermission"]}")
             return true
         }
@@ -85,14 +92,45 @@ class MfFactionClaimCircleCommand(private val plugin: MedievalFactions) : Comman
                 }
                 val radius = radiusArgs.firstOrNull()?.toIntOrNull()
                 val maxClaimRadius = plugin.config.getInt("factions.maxClaimRadius")
-                if (radius != null && (radius < 0 || radius > maxClaimRadius)) {
-                    sender.sendMessage("${ChatColor.RED}${plugin.language["CommandFactionClaimMaxClaimRadius", maxClaimRadius.toString()]}")
-                    return@Runnable
+                // A square or rectangle may span as many chunks along each side as the widest circle
+                val maxClaimSize = maxClaimRadius * 2 + 1
+                val sizeX: Int
+                val sizeZ: Int
+                when (shape) {
+                    MfClaimShape.CIRCLE -> {
+                        if (radius != null && (radius < 0 || radius > maxClaimRadius)) {
+                            sender.sendMessage("${ChatColor.RED}${plugin.language["CommandFactionClaimMaxClaimRadius", maxClaimRadius.toString()]}")
+                            return@Runnable
+                        }
+                        sizeX = 0
+                        sizeZ = 0
+                    }
+                    MfClaimShape.SQUARE, MfClaimShape.RECTANGLE -> {
+                        val parsedX = radius
+                        val parsedZ = if (shape == MfClaimShape.SQUARE) radius else radiusArgs.getOrNull(1)?.toIntOrNull()
+                        if (parsedX == null || parsedZ == null) {
+                            sender.sendMessage("${ChatColor.RED}${plugin.language[shape.usageKey ?: "CommandFactionClaimSquareUsage"]}")
+                            return@Runnable
+                        }
+                        if (parsedX !in 1..maxClaimSize || parsedZ !in 1..maxClaimSize) {
+                            sender.sendMessage("${ChatColor.RED}${plugin.language["CommandFactionClaimMaxClaimSize", maxClaimSize.toString()]}")
+                            return@Runnable
+                        }
+                        sizeX = parsedX
+                        sizeZ = parsedZ
+                    }
                 }
                 plugin.server.scheduler.runTask(
                     plugin,
                     Runnable {
-                        val chunks = if (radius == null) {
+                        val requestedChunks = if (shape != MfClaimShape.CIRCLE) {
+                            // The sender's chunk is the centre, or just past it on a side of even length
+                            val minX = senderChunkX - (sizeX - 1) / 2
+                            val minZ = senderChunkZ - (sizeZ - 1) / 2
+                            (minX until minX + sizeX).flatMap { x ->
+                                (minZ until minZ + sizeZ).map { z -> MfChunkPosition(senderWorld.uid, x, z) }
+                            }
+                        } else if (radius == null) {
                             listOf(MfChunkPosition(senderWorld.uid, senderChunkX, senderChunkZ))
                         } else {
                             (senderChunkX - radius..senderChunkX + radius).flatMap { x ->
@@ -103,14 +141,32 @@ class MfFactionClaimCircleCommand(private val plugin: MedievalFactions) : Comman
                                 }.map { z -> MfChunkPosition.fromBukkit(senderWorld.getChunkAt(x, z)) }
                             }
                         }
+                        // With worldGuard.blockClaimsInRegions, chunks overlapping a WorldGuard region are left out (#1630)
+                        val regionBlockedChunks = requestedChunks.filter(claimService::isClaimBlockedByWorldGuard)
+                        if (regionBlockedChunks.isNotEmpty()) {
+                            if (regionBlockedChunks.size == requestedChunks.size) {
+                                sender.sendMessage("${ChatColor.RED}${plugin.language["CommandFactionClaimWorldGuardRegion"]}")
+                                return@Runnable
+                            }
+                            sender.sendMessage("${ChatColor.YELLOW}${plugin.language["CommandFactionClaimWorldGuardRegionSkipped", regionBlockedChunks.size.toString()]}")
+                        }
+                        val chunks = requestedChunks - regionBlockedChunks.toSet()
                         plugin.server.scheduler.runTaskAsynchronously(
                             plugin,
                             Runnable saveChunks@{
                                 val claimService = plugin.services.claimService
-                                val claims = chunks.associateWith(claimService::getClaim)
+                                // Chunks listed in factions.blockedClaimChunks are never claimable, whoever holds them now
+                                val blockedChunks = chunks.filter(claimService::isChunkClaimBlocked)
+                                val claims = (chunks - blockedChunks.toSet()).associateWith(claimService::getClaim)
                                 val relationshipService = plugin.services.factionRelationshipService
                                 val unclaimedChunks = claims.filter { (_, claim) -> claim == null }.keys
+                                // With factions.preventConqueringSurroundedChunks, an enemy chunk enclosed by its owner's
+                                // other claims cannot be taken until a neighbouring border chunk has been conquered
+                                val surroundedChunks = claims
+                                    .filter { (chunk, claim) -> claim != null && claim.factionId != faction.id && claimService.isConquestBlockedBySurroundingClaims(chunk, claim.factionId) }
+                                    .keys
                                 val contestedChunks = claims
+                                    .filterKeys { it !in surroundedChunks }
                                     .mapNotNull { (chunk, claim) -> claim?.let { chunk to it } }
                                     .groupBy { (_, claim) -> claim.factionId }
                                     .filter { (claimFactionId, claims) ->
@@ -141,25 +197,21 @@ class MfFactionClaimCircleCommand(private val plugin: MedievalFactions) : Comman
                                         // a curve it still says what it should: the land the
                                         // defender would keep costs at least the power they have.
                                         return@filter (relationships + reverseRelationships).any { it.type == MfFactionRelationshipType.AT_WAR } &&
-                                            MfDemesne.powerFor(
-                                            claimService.getClaimCount(claimFactionId) - claims.size,
-                                            MfDemesne.Settings.from(plugin.config)
-                                        ) >= claimFaction.power
+                                            claimService.getClaimAllowance(claimFaction.power) <= claimService.getClaimPowerUsed(claimFactionId) - claimService.getClaimPowerCost(claims.map { (chunk, _) -> chunk })
                                     }
                                     .flatMap { it.value.map { (chunk, _) -> chunk } }
                                 val claimableChunks = unclaimedChunks + contestedChunks
                                 if (claimableChunks.isEmpty()) {
-                                    sender.sendMessage("${ChatColor.RED}${plugin.language["CommandFactionClaimNoClaimableChunks"]}")
+                                    val reason = when {
+                                        surroundedChunks.isNotEmpty() -> "CommandFactionClaimSurroundedChunk"
+                                        blockedChunks.isNotEmpty() -> "CommandFactionClaimChunkBlocked"
+                                        else -> "CommandFactionClaimNoClaimableChunks"
+                                    }
+                                    sender.sendMessage("${ChatColor.RED}${plugin.language[reason]}")
                                     return@saveChunks
                                 }
-                                val demesne = MfDemesne.Settings.from(plugin.config)
-                                if (plugin.config.getBoolean("factions.limitLand") &&
-                                    !MfDemesne.mayClaim(claimService.getClaimCount(faction.id), claimableChunks.size, faction.power, demesne)
-                                ) {
-                                    // The allowance rather than the raw power, which are the same figure only on the
-                                    // flat rule. Telling a faction it has 400 power while refusing its 300th chunk
-                                    // would read as a bug rather than as a curve.
-                                    sender.sendMessage("${ChatColor.RED}${plugin.language["CommandFactionClaimReachedDemesneLimit", decimalFormat.format(MfDemesne.maxChunks(faction.power, demesne).toLong())]}")
+                                if (plugin.config.getBoolean("factions.limitLand") && !claimService.canAllocateClaims(faction.id, faction.power, claimableChunks)) {
+                                    sender.sendMessage("${ChatColor.RED}${plugin.language["CommandFactionClaimReachedDemesneLimit", decimalFormat.format(claimService.getClaimLimit(faction.id, faction.power, senderWorld.uid))]}")
                                     return@saveChunks
                                 }
                                 // Checks if the attempted claim is connected to an already existing claim. Will make an exception if the faction has no claims.
@@ -168,6 +220,10 @@ class MfFactionClaimCircleCommand(private val plugin: MedievalFactions) : Comman
                                     claimService.hasClaims(faction.id)
                                 ) {
                                     sender.sendMessage("${ChatColor.RED}${plugin.language["CommandFactionClaimNotContiguous"]}")
+                                    return@saveChunks
+                                }
+                                if (claimService.exceedsMaxClaimDistance(faction.id, *claimableChunks.toTypedArray())) {
+                                    sender.sendMessage("${ChatColor.RED}${plugin.language["CommandFactionClaimTooFarFromClaims", plugin.config.getInt("factions.maxClaimDistance").toString()]}")
                                     return@saveChunks
                                 }
                                 claimableChunks.forEach { chunk ->

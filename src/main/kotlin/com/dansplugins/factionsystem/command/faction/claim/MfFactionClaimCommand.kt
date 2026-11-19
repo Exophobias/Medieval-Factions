@@ -12,13 +12,19 @@ class MfFactionClaimCommand(private val plugin: MedievalFactions) : CommandExecu
     private val factionClaimFillCommand = MfFactionClaimFillCommand(plugin)
     private val factionClaimCheckCommand = MfFactionClaimCheckCommand(plugin)
     private val factionClaimCircleCommand = MfFactionClaimCircleCommand(plugin)
+    private val factionClaimSquareCommand = MfFactionClaimCircleCommand(plugin, MfClaimShape.SQUARE)
+    private val factionClaimRectangleCommand = MfFactionClaimCircleCommand(plugin, MfClaimShape.RECTANGLE)
+    private val factionClaimShowCommand = MfFactionClaimShowCommand(plugin)
 
     private val autoAliases = listOf("auto", plugin.language["CmdFactionClaimAuto"])
     private val fillAliases = listOf("fill", plugin.language["CmdFactionClaimFill"])
     private val checkAliases = listOf("check", plugin.language["CmdFactionClaimCheck"])
     private val circleAliases = listOf("circle", plugin.language["CmdFactionClaimCircle"])
+    private val showAliases = listOf("show", plugin.language["CmdFactionClaimShow"])
+    private val squareAliases = listOf("square", plugin.language["CmdFactionClaimSquare"])
+    private val rectangleAliases = listOf("rectangle", plugin.language["CmdFactionClaimRectangle"])
 
-    private val subcommands = autoAliases + fillAliases + checkAliases + circleAliases
+    private val subcommands = autoAliases + fillAliases + checkAliases + circleAliases + squareAliases + rectangleAliases + showAliases
 
     private fun helpEntries() = NativeCommandHelp.forRoot(NativeCommandHelp.catalog(plugin), "f claim")
     private fun permitted(sender: CommandSender, alias: String): Boolean = when (alias.lowercase()) {
@@ -26,6 +32,9 @@ class MfFactionClaimCommand(private val plugin: MedievalFactions) : CommandExecu
         in fillAliases -> NativeCommandHelp.canUse(sender, "/f claim fill", helpEntries())
         in checkAliases -> NativeCommandHelp.canUse(sender, "/f claim check", helpEntries())
         in circleAliases -> NativeCommandHelp.canUse(sender, "/f claim circle", helpEntries())
+        in squareAliases -> NativeCommandHelp.canUse(sender, "/f claim square", helpEntries())
+        in rectangleAliases -> NativeCommandHelp.canUse(sender, "/f claim rectangle", helpEntries())
+        in showAliases -> NativeCommandHelp.canUse(sender, "/f claim show", helpEntries())
         "help" -> helpEntries().any { it.allowed(sender) && !it.container }
         else -> false
     }
@@ -43,6 +52,9 @@ class MfFactionClaimCommand(private val plugin: MedievalFactions) : CommandExecu
             in fillAliases -> factionClaimFillCommand.onCommand(sender, command, label, args.drop(1).toTypedArray())
             in checkAliases -> factionClaimCheckCommand.onCommand(sender, command, label, args.drop(1).toTypedArray())
             in circleAliases -> factionClaimCircleCommand.onCommand(sender, command, label, args.drop(1).toTypedArray())
+            in squareAliases -> factionClaimSquareCommand.onCommand(sender, command, label, args.drop(1).toTypedArray())
+            in rectangleAliases -> factionClaimRectangleCommand.onCommand(sender, command, label, args.drop(1).toTypedArray())
+            in showAliases -> factionClaimShowCommand.onCommand(sender, command, label, args.drop(1).toTypedArray())
             else -> {
                 if (args.isEmpty() || args.first().toIntOrNull() != null) {
                     factionClaimCircleCommand.onCommand(sender, command, label, args)

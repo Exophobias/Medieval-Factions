@@ -21,5 +21,6 @@ internal fun defaultEmbassyService(services: Services): MfEmbassyService {
     }
     )
     `when`(services.embassyService).thenReturn(embassy)
+    `when`(services.lockedAreaService).thenReturn(mock(com.dansplugins.factionsystem.lockedarea.MfLockedAreaService::class.java))
     return embassy
 }

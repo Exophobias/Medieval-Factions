@@ -42,6 +42,15 @@ class MfFactionRelationshipService(private val plugin: MedievalFactions, private
     /** Wait until every relationship mutation already holding the lock has finished. */
     fun mutationBarrier() = plugin.fenceSiegeMutation { mutationLock.withLock { Unit } }
 
+    /** Share admission/draining with auxiliary diplomacy such as rivalry. */
+    internal fun <T> withRelationshipMutation(factionId: MfFactionId, targetId: MfFactionId, action: () -> T): T =
+        plugin.fenceSiegeMutation {
+            mutationLock.withLock {
+                require(factionId !in deletingFactions && targetId !in deletingFactions) { "A faction is being deleted" }
+                action()
+            }
+        }
+
     /** Factions whose parent row is being cascade-deleted; guarded by [mutationLock]. */
     private val deletingFactions = HashSet<MfFactionId>()
 
@@ -102,7 +111,8 @@ class MfFactionRelationshipService(private val plugin: MedievalFactions, private
 
     /** Includes either endpoint and every type, even a one-sided or dangling relationship. */
     fun hasRelationships(factionId: MfFactionId): Boolean =
-        relationshipsById.values.any { it.factionId == factionId || it.targetId == factionId }
+        relationshipsById.values.any { it.factionId == factionId || it.targetId == factionId } ||
+            plugin.servicesOrNull?.factionRivalService?.hasRivals(factionId) == true
 
     @JvmName("getRelationshipsByFactionIdAndType")
     fun getRelationships(factionId: MfFactionId, type: MfFactionRelationshipType): List<MfFactionRelationship> {

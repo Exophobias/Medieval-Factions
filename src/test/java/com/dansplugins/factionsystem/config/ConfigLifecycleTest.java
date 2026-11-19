@@ -36,13 +36,57 @@ class ConfigLifecycleTest {
     Path temporaryDirectory;
 
     @Test
+    void schemaSevenAddsLegacyDefaultsAndPreservesConfiguredOverlapWithoutBackups() throws Exception {
+        Path config = temporaryDirectory.resolve("config.yml");
+        Files.writeString(config, """
+                config-version: 7
+                factions:
+                  factionHomeCooldownMinutes: 15
+                  claimPowerCost: 2.5
+                  claimPowerCostByWorld:
+                    world_nether: 4
+                  demesneCurve:
+                    enabled: true
+                    increment: 0.5
+                players:
+                  leaderMaxPower: 35
+                usage-reporting:
+                  enabled: false
+                integration:
+                  retained: [a, b]
+                """);
+        ConfigLifecycle.Result result = ConfigLifecycle.prepare(config, bundledTemplate());
+        assertEquals(ConfigLifecycle.State.UPGRADED, result.state(), result.detail());
+        YamlConfiguration physical = load(Files.readString(config));
+        assertEquals(8, physical.getInt("config-version"));
+        assertEquals(15, physical.getInt("factions.factionHomeCooldownMinutes"));
+        assertEquals(2.5, physical.getDouble("factions.claimPowerCost"));
+        assertEquals(4, physical.getInt("factions.claimPowerCostByWorld.world_nether"));
+        assertEquals(35, physical.getInt("players.leaderMaxPower"));
+        assertTrue(physical.getBoolean("factions.demesneCurve.enabled"));
+        assertEquals(List.of("a", "b"), physical.getStringList("integration.retained"));
+        for (String key : List.of("factions.allowBuildingEverywhere", "factions.respawnAtFactionHome", "powerScoreboard.enabled", "slimefun.protection.enabled", "worldGuard.blockClaimsInRegions", "usage-reporting.enabled")) {
+            assertTrue(physical.contains(key));
+            assertFalse(physical.getBoolean(key), key);
+        }
+        assertEquals(15, physical.getInt("players.powerUpdateIntervalMinutes"));
+        assertTrue(physical.getBoolean("factions.defaults.flags.allowMobGriefing"));
+        assertFalse(physical.contains("factions.factionHomeTeleportCooldown"));
+        assertNull(result.backup());
+        byte[] bytes = Files.readAllBytes(config);
+        assertEquals(ConfigLifecycle.State.CURRENT, ConfigLifecycle.prepare(config, bundledTemplate()).state());
+        assertArrayEquals(bytes, Files.readAllBytes(config));
+        try (var files = Files.list(temporaryDirectory)) { assertEquals(1L, files.count()); }
+    }
+
+    @Test
     void schemaSixAddsNoticesPreservingExplicitChoicesAndUnknownValues() throws Exception {
         Path config = temporaryDirectory.resolve("config.yml");
         Files.writeString(config, "config-version: 6\naddons:\n  suggestions: false\nupdate-check:\n  enabled: false\nextension:\n  keep: true\ndatabase:\n  password: retained-secret\n");
         ConfigLifecycle.Result upgraded = ConfigLifecycle.prepare(config, bundledTemplate());
         assertTrue(upgraded.compatible());
         assertEquals(6, upgraded.sourceVersion());
-        assertEquals(7, upgraded.installedVersion());
+        assertEquals(8, upgraded.installedVersion());
         assertFalse(upgraded.snapshot().configuration().getBoolean("addons.suggestions"));
         assertFalse(upgraded.snapshot().configuration().getBoolean("update-check.enabled"));
         assertTrue(upgraded.snapshot().configuration().getBoolean("extension.keep"));
@@ -64,7 +108,7 @@ class ConfigLifecycleTest {
         assertTrue(created.compatible());
         assertArrayEquals(template.getBytes(StandardCharsets.UTF_8), Files.readAllBytes(config));
         assertArrayEquals(Files.readAllBytes(config), created.snapshot().fileBytes());
-        assertEquals(7, created.snapshot().configuration().getInt("config-version"));
+        assertEquals(8, created.snapshot().configuration().getInt("config-version"));
         assertFalse(created.snapshot().configuration().getBoolean(
                 "factions.allowLeaderlessFactions"));
         assertTrue(created.snapshot().configuration().getBoolean(
@@ -101,7 +145,7 @@ class ConfigLifecycleTest {
         assertEquals(0, result.sourceVersion());
         assertNull(result.backup());
         assertOwnerOnly(config);
-        assertEquals(7, result.snapshot().configuration().getInt("config-version"));
+        assertEquals(8, result.snapshot().configuration().getInt("config-version"));
         assertEquals(7, result.snapshot().configuration().getInt("players.initialPower"));
         assertEquals(42, result.snapshot().configuration().getInt("factions.maxMembers"));
         assertEquals("historical-database-secret",
@@ -179,7 +223,7 @@ class ConfigLifecycleTest {
 
         assertEquals(ConfigLifecycle.State.UPGRADED, result.state(), result.detail());
         assertEquals(1, result.sourceVersion());
-        assertEquals(7, result.installedVersion());
+        assertEquals(8, result.installedVersion());
         assertNull(result.backup());
         var values = result.snapshot().configuration();
         assertEquals("operator-database-secret", values.getString("database.password"));
@@ -248,7 +292,7 @@ class ConfigLifecycleTest {
 
             assertEquals(ConfigLifecycle.State.UPGRADED, result.state(), result.detail());
             assertEquals(2, result.sourceVersion());
-            assertEquals(7, result.installedVersion());
+            assertEquals(8, result.installedVersion());
             assertEquals(previouslyAllowed,
                     result.snapshot().configuration().getBoolean(
                             "factions.allowLeaderlessFactions"));
@@ -302,7 +346,7 @@ class ConfigLifecycleTest {
 
             assertEquals(ConfigLifecycle.State.UPGRADED, result.state(), result.detail());
             assertEquals(3, result.sourceVersion());
-            assertEquals(7, result.installedVersion());
+            assertEquals(8, result.installedVersion());
             assertEquals(configuredCooldown.isEmpty() ? 30 : Integer.parseInt(configuredCooldown),
                     result.snapshot().configuration().getInt(
                             "factions.factionHomeCooldownMinutes"));
@@ -362,7 +406,7 @@ class ConfigLifecycleTest {
 
             assertEquals(ConfigLifecycle.State.UPGRADED, result.state(), result.detail());
             assertEquals(4, result.sourceVersion());
-            assertEquals(7, result.installedVersion());
+            assertEquals(8, result.installedVersion());
             var values = result.snapshot().configuration();
             assertEquals(configuredMaximum.isEmpty() ? 4 : Integer.parseInt(configuredMaximum),
                     values.getInt("factions.defaults.flags.maxEmbassyChunks"));
@@ -407,7 +451,7 @@ class ConfigLifecycleTest {
 
         assertEquals(ConfigLifecycle.State.UPGRADED, result.state(), result.detail());
         assertEquals(4, result.sourceVersion());
-        assertEquals(7, result.installedVersion());
+        assertEquals(8, result.installedVersion());
         assertEquals("operator-database-secret",
                 result.snapshot().configuration().getString("database.password"));
         assertEquals("operator-extension",
@@ -450,7 +494,7 @@ class ConfigLifecycleTest {
 
         assertEquals(ConfigLifecycle.State.UPGRADED, result.state(), result.detail());
         assertEquals(5, result.sourceVersion());
-        assertEquals(7, result.installedVersion());
+        assertEquals(8, result.installedVersion());
         var values = result.snapshot().configuration();
         assertFalse(values.getBoolean("api.enabled"));
         assertEquals("127.0.0.1", values.getString("api.host"));
@@ -500,7 +544,7 @@ class ConfigLifecycleTest {
 
             assertEquals(ConfigLifecycle.State.UPGRADED, result.state(), result.detail());
             assertEquals(5, result.sourceVersion());
-            assertEquals(7, result.installedVersion());
+            assertEquals(8, result.installedVersion());
             var values = result.snapshot().configuration();
             assertTrue(values.getBoolean("api.enabled"));
             assertEquals("0.0.0.0", values.getString("api.host"));
@@ -616,7 +660,7 @@ class ConfigLifecycleTest {
     @Test
     void invalidEmbassyAllowanceIsRejectedAcrossEverySchemaWithoutWrites()
             throws Exception {
-        for (int schema : List.of(0, 1, 2, 3, 4, 5, 6, 7)) {
+        for (int schema : List.of(0, 1, 2, 3, 4, 5, 6, 7, 8)) {
             List<String> invalid = List.of("-1", "4097", "2147483648", "'4'", "4.0", "true");
             for (int index = 0; index < invalid.size(); index++) {
                 Path directory = temporaryDirectory.resolve("invalid-embassy-" + schema + "-" + index);
@@ -644,7 +688,7 @@ class ConfigLifecycleTest {
     @Test
     void sparseCurrentConfigReadsEmbassyDefaultWithoutWritingMissingKeys() throws Exception {
         Path config = temporaryDirectory.resolve("config.yml");
-        byte[] original = "config-version: 7\n".getBytes(StandardCharsets.UTF_8);
+        byte[] original = "config-version: 8\n".getBytes(StandardCharsets.UTF_8);
         Files.write(config, original);
 
         ConfigLifecycle.Result result = ConfigLifecycle.prepare(config, bundledTemplate());
@@ -661,7 +705,7 @@ class ConfigLifecycleTest {
     @Test
     void invalidFactionHomeCooldownIsRejectedWithoutChangingInstalledBytes()
             throws Exception {
-        for (int schema : List.of(3, 4, 5, 6, 7)) {
+        for (int schema : List.of(3, 4, 5, 6, 7, 8)) {
             for (String value : List.of("-1", "'30'", "2147483648")) {
                 Path directory = temporaryDirectory.resolve("invalid-home-cooldown-"
                         + schema + "-" + value.replaceAll("[^0-9]", "x"));
@@ -700,7 +744,7 @@ class ConfigLifecycleTest {
 
         assertEquals(ConfigLifecycle.State.UPGRADED, result.state(), result.detail());
         assertEquals(0, result.sourceVersion());
-        assertEquals(7, result.installedVersion());
+        assertEquals(8, result.installedVersion());
         assertTrue(result.snapshot().configuration().getBoolean(
                 "factions.allowLeaderlessFactions"));
         assertFalse(result.snapshot().configuration().getBoolean(
@@ -760,7 +804,7 @@ class ConfigLifecycleTest {
         String template = bundledTemplate();
         String unversioned = template.replaceFirst(
                 "(?s)\\A# Independent operator-configuration schema\\.[^\\r\\n]*\\R"
-                        + "config-version: 7\\R",
+                        + "config-version: 8\\R",
                 ""
         );
         Files.writeString(config, unversioned, StandardCharsets.UTF_8);
@@ -799,7 +843,7 @@ class ConfigLifecycleTest {
                 "config-version: 01\n",
                 "config-version: 1.0\n",
                 "config-version: nope\n",
-                "config-version: 8\n",
+                "config-version: 9\n",
                 "config-version: 1\ndpc-api:\n  key:\n",
                 "config-version: 1\nitems: [one, null]\n",
                 "config-version: 1\n1: credential-shaped-value\n",
@@ -828,7 +872,7 @@ class ConfigLifecycleTest {
     @Test
     void flowRootPlainMarkerIsAcceptedWithoutRewriting() throws Exception {
         Path config = temporaryDirectory.resolve("config.yml");
-        byte[] flow = "{config-version: 7, database: {password: flow-secret}, extension: {x: 3}}\n"
+        byte[] flow = "{config-version: 8, database: {password: flow-secret}, extension: {x: 3}}\n"
                 .getBytes(StandardCharsets.UTF_8);
         Files.write(config, flow);
 
@@ -867,7 +911,7 @@ class ConfigLifecycleTest {
 
         assertEquals(ConfigLifecycle.State.UPGRADED, result.state(), result.detail());
         assertEquals(0, result.sourceVersion());
-        assertEquals(7, result.snapshot().configuration().getInt("config-version"));
+        assertEquals(8, result.snapshot().configuration().getInt("config-version"));
         assertNull(result.backup());
     }
 
@@ -890,7 +934,7 @@ class ConfigLifecycleTest {
     void currentKnownLeafWithWrongPhysicalTypeIsValueSafeAndUnchanged() throws Exception {
         Path config = temporaryDirectory.resolve("config.yml");
         byte[] invalid = (
-                "config-version: 7\n" +
+                "config-version: 8\n" +
                     "database:\n" +
                     "  password:\n" +
                     "    leaked-child: credential-shaped-value\n"
@@ -925,7 +969,7 @@ class ConfigLifecycleTest {
     void knownStringListCannotSilentlyDropMappingEntries() throws Exception {
         Path config = temporaryDirectory.resolve("config.yml");
         byte[] invalid = (
-                "config-version: 7\n" +
+                "config-version: 8\n" +
                     "factions:\n" +
                     "  blockedClaimWorlds:\n" +
                     "  - valid-world\n" +
@@ -971,7 +1015,7 @@ class ConfigLifecycleTest {
     @Test
     void freshInstallRaceNeverOverwritesAnArrivingOperatorFile() throws Exception {
         Path config = temporaryDirectory.resolve("config.yml");
-        byte[] arriving = "config-version: 7\nsecret: arriving-secret\n"
+        byte[] arriving = "config-version: 8\nsecret: arriving-secret\n"
                 .getBytes(StandardCharsets.UTF_8);
 
         ConfigLifecycle.Result result = ConfigLifecycle.prepare(
@@ -993,7 +1037,7 @@ class ConfigLifecycleTest {
     void postWriteRaceIsRereadExactlyAndNeverActivated() throws Exception {
         Path config = temporaryDirectory.resolve("config.yml");
         byte[] legacy = "players:\n  initialPower: 9\n".getBytes(StandardCharsets.UTF_8);
-        byte[] raced = "config-version: 7\ndatabase:\n  password: raced-secret\n"
+        byte[] raced = "config-version: 8\ndatabase:\n  password: raced-secret\n"
                 .getBytes(StandardCharsets.UTF_8);
         Files.write(config, legacy);
 
@@ -1044,7 +1088,7 @@ class ConfigLifecycleTest {
         Path config = temporaryDirectory.resolve("config.yml");
         Files.writeString(
                 config,
-                "config-version: 7\nthird-party-extension:\n  retained: true\n",
+                "config-version: 8\nthird-party-extension:\n  retained: true\n",
                 StandardCharsets.UTF_8
         );
         ConfigLifecycle.Result prepared = ConfigLifecycle.prepare(config, bundledTemplate());
@@ -1068,7 +1112,7 @@ class ConfigLifecycleTest {
         Path config = temporaryDirectory.resolve("config.yml");
         ConfigLifecycle.Result prepared = ConfigLifecycle.prepare(config, bundledTemplate());
         byte[] operatorEdit = (
-                "config-version: 7\n" +
+                "config-version: 8\n" +
                     "dpc-api:\n" +
                     "  enabled: false\n" +
                     "  key: operator-new-secret\n"
@@ -1160,7 +1204,7 @@ class ConfigLifecycleTest {
 
     private static String anchoredSequenceTemplate() {
         return """
-                config-version: 7
+                config-version: 8
                 database:
                   password: default-password
                 gates:

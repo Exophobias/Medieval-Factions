@@ -34,6 +34,8 @@ import com.dansplugins.factionsystem.player.MfPlayer
 import com.dansplugins.factionsystem.player.MfPlayerId
 import com.dansplugins.factionsystem.siege.commitSiegeRepository
 import com.dansplugins.factionsystem.siege.fenceSiegeMutation
+import com.dansplugins.factionsystem.failure.ServiceFailureType.NOT_FOUND
+import dev.forkhandles.result4k.Failure
 import dev.forkhandles.result4k.Result4k
 import dev.forkhandles.result4k.mapFailure
 import dev.forkhandles.result4k.onFailure
@@ -57,6 +59,11 @@ import kotlin.concurrent.write
 private fun MfPlayerId.toUuidOrNull(): UUID? = runCatching { UUID.fromString(value) }.getOrNull()
 
 class MfFactionService(private val plugin: MedievalFactions, private val repository: MfFactionRepository) {
+
+    companion object {
+        /** How many times [update] tries to save before reporting a conflict. */
+        const val MAX_UPDATE_ATTEMPTS = 3
+    }
 
     private val factionsById: MutableMap<MfFactionId, MfFaction> = ConcurrentHashMap()
 
@@ -117,8 +124,10 @@ class MfFactionService(private val plugin: MedievalFactions, private val reposit
         if (!plugin.config.getBoolean("factions.allowNeutrality")) {
             plugin.logger.info("Disabling neutrality for existing factions due to config setting...")
             startTime = System.currentTimeMillis()
+            // Writes through the repository because save() needs plugin.services, which is assigned after this service
+            // is built. Only a flag changes here, so save() would raise no event, and territories render during startup.
             val updatedFactions = factions.filter { it.flags[plugin.flags.isNeutral] }.map { faction ->
-                save(faction.copy(flags = faction.flags + (plugin.flags.isNeutral to false))).onFailure { throw it.reason.cause }
+                repository.upsert(faction.copy(flags = faction.flags + (plugin.flags.isNeutral to false)))
             }.associateBy(MfFaction::id)
             if (updatedFactions.isNotEmpty()) {
                 factionCacheLock.write { factionsById.putAll(updatedFactions) }
@@ -144,6 +153,41 @@ class MfFactionService(private val plugin: MedievalFactions, private val reposit
         plugin.guardFixtureFaction(faction) { saveWithinFixtureBoundary(faction) }
     }.mapFailure { exception ->
         ServiceFailure(exception.toServiceFailureType(), "Service error: ${exception.message}", exception)
+    }
+
+    /**
+     * Applies [change] to the current state of the faction and saves the result.
+     *
+     * Use this rather than reading a faction and later passing a copy of it to [save]. Commands read and save in their
+     * own asynchronous tasks, so a save that lands between the read and the write leaves the copy one version behind,
+     * and [save] refuses it with a [CONFLICT] (#2121). When that happens here, the faction is read again from storage
+     * and [change] is applied to that state, up to [MAX_UPDATE_ATTEMPTS] times in all. [change] may therefore run more
+     * than once and should only compute the new state.
+     *
+     * Fails with [NOT_FOUND] if no faction has [factionId], and with the failure of the last attempt otherwise.
+     */
+    @JvmName("updateFactionByFactionId")
+    fun update(factionId: MfFactionId, change: (MfFaction) -> MfFaction): Result4k<MfFaction, ServiceFailure> {
+        var current = getFaction(factionId) ?: return notFound(factionId)
+        var attempt = 1
+        while (true) {
+            val result = save(change(current))
+            if (result is Failure && result.reason.type == CONFLICT && attempt < MAX_UPDATE_ATTEMPTS) {
+                attempt++
+                current = try {
+                    getFaction(factionId)
+                } catch (exception: Exception) {
+                    return Failure(ServiceFailure(GENERAL, "Service error: ${exception.message}", exception))
+                } ?: return notFound(factionId)
+                continue
+            }
+            return result
+        }
+    }
+
+    private fun notFound(factionId: MfFactionId): Result4k<MfFaction, ServiceFailure> {
+        val message = "Faction not found: ${factionId.value}"
+        return Failure(ServiceFailure(NOT_FOUND, message, NoSuchElementException(message)))
     }
 
     private fun saveWithinFixtureBoundary(faction: MfFaction): MfFaction {
@@ -727,6 +771,7 @@ class MfFactionService(private val plugin: MedievalFactions, private val reposit
             claimService.evictAllClaims(sourceId)
             gateService.evictAllGates(sourceId)
             relationshipService.evictForDeletedFaction(sourceId, persisted.warEnds)
+            plugin.servicesOrNull?.factionRivalService?.evictForDeletedFaction(sourceId)
             publishCommitted(plan, persisted.factions)
             plugin.server.pluginManager.callEvent(
                 FactionDeletedEvent(sourceId, !plugin.server.isPrimaryThread)
@@ -875,6 +920,7 @@ class MfFactionService(private val plugin: MedievalFactions, private val reposit
                 claimService.evictAllClaims(factionId)
                 gateService.evictAllGates(factionId)
                 relationshipService.evictForDeletedFaction(factionId, warEnds)
+                plugin.servicesOrNull?.factionRivalService?.evictForDeletedFaction(factionId)
                 plugin.server.pluginManager.callEvent(
                     FactionDeletedEvent(factionId, !plugin.server.isPrimaryThread)
                 )

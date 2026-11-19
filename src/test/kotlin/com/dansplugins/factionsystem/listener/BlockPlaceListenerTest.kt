@@ -5,6 +5,7 @@ import com.dansplugins.factionsystem.TestUtils
 import com.dansplugins.factionsystem.api.ClaimAction
 import com.dansplugins.factionsystem.area.MfBlockPosition
 import com.dansplugins.factionsystem.claim.EmbassyAccessDecision
+import com.dansplugins.factionsystem.area.MfCuboidArea
 import com.dansplugins.factionsystem.claim.MfClaimService
 import com.dansplugins.factionsystem.claim.MfClaimedChunk
 import com.dansplugins.factionsystem.claim.MfEmbassyService
@@ -14,6 +15,8 @@ import com.dansplugins.factionsystem.faction.MfFactionService
 import com.dansplugins.factionsystem.gate.MfGate
 import com.dansplugins.factionsystem.gate.MfGateService
 import com.dansplugins.factionsystem.lang.Language
+import com.dansplugins.factionsystem.lockedarea.MfLockedArea
+import com.dansplugins.factionsystem.lockedarea.MfLockedAreaService
 import com.dansplugins.factionsystem.player.MfPlayer
 import com.dansplugins.factionsystem.player.MfPlayerId
 import com.dansplugins.factionsystem.player.MfPlayerService
@@ -25,6 +28,7 @@ import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.entity.Player
 import org.bukkit.event.block.BlockPlaceEvent
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.anyString
@@ -45,15 +49,41 @@ class BlockPlaceListenerTest {
     private lateinit var playerService: MfPlayerService
     private lateinit var relationshipService: MfFactionRelationshipService
     private lateinit var embassyService: MfEmbassyService
+    private lateinit var lockedAreaService: MfLockedAreaService
     private lateinit var uut: BlockPlaceListener
 
     @BeforeEach
     fun setUp() {
         fixture = createBasicFixture()
         medievalFactions = mock(MedievalFactions::class.java)
+        `when`(medievalFactions.config).thenReturn(mock(org.bukkit.configuration.file.FileConfiguration::class.java))
         mockServices()
         mockLanguageSystem()
         uut = BlockPlaceListener(medievalFactions)
+    }
+
+    @Test
+    fun onBlockPlace_allowBuildingEverywhere_placeInAnotherFactionsTerritoryIsAllowed() {
+        // #1804: with the option on, the claim is not even looked up
+        val event = fixture.event
+        `when`(medievalFactions.config.getBoolean("factions.allowBuildingEverywhere")).thenReturn(true)
+
+        uut.onBlockPlace(event)
+
+        verify(event, never()).isCancelled = true
+        verify(claimService, never()).getClaim(fixture.block.chunk)
+    }
+
+    @Test
+    fun onBlockPlace_allowBuildingEverywhere_gateStaysProtected() {
+        val event = fixture.event
+        `when`(medievalFactions.config.getBoolean("factions.allowBuildingEverywhere")).thenReturn(true)
+        val blockPosition = MfBlockPosition.fromBukkitBlock(fixture.block)
+        `when`(gateService.getGatesAt(blockPosition)).thenReturn(listOf(mock(MfGate::class.java)))
+
+        uut.onBlockPlace(event)
+
+        verify(event).isCancelled = true
     }
 
     @Test
@@ -237,6 +267,54 @@ class BlockPlaceListenerTest {
         verify(fixture.event, never()).isCancelled = true
     }
 
+    @Test
+    fun onBlockPlace_Claimed_InteractionAllowed_InsideLockedAreaNotListed_ShouldCancelAndInformPlayer() {
+        val (event, area) = placeAsMemberInsideArea(refused = true)
+
+        uut.onBlockPlace(event)
+
+        verify(event).isCancelled = true
+        verify(fixture.player).sendMessage("${ChatColor.RED}Cannot place block in faction territory")
+        assertEquals("Vault", area?.name)
+    }
+
+    @Test
+    fun onBlockPlace_Claimed_InteractionAllowed_NoLockedAreaRefuses_ShouldAllow() {
+        // Control for the test above: same member and claim, no area refusing them (#1393).
+        val (event, _) = placeAsMemberInsideArea(refused = false)
+
+        uut.onBlockPlace(event)
+
+        verify(event, never()).isCancelled = true
+    }
+
+    private fun placeAsMemberInsideArea(refused: Boolean): Pair<BlockPlaceEvent, MfLockedArea?> {
+        val block = fixture.block
+        val player = fixture.player
+        val playerId = UUID.randomUUID()
+        `when`(player.uniqueId).thenReturn(playerId)
+        val claimFactionId = MfFactionId("claim-faction")
+        val claim = mock(MfClaimedChunk::class.java)
+        `when`(claim.factionId).thenReturn(claimFactionId)
+        `when`(claimService.getClaim(block.chunk)).thenReturn(claim)
+        val claimFaction = mock(MfFaction::class.java)
+        `when`(claimFaction.name).thenReturn("Own Faction")
+        `when`(factionService.getFaction(claimFactionId)).thenReturn(claimFaction)
+        val mfPlayer = mock(MfPlayer::class.java)
+        val mfPlayerId = MfPlayerId(playerId.toString())
+        `when`(mfPlayer.id).thenReturn(mfPlayerId)
+        `when`(playerService.getPlayer(player)).thenReturn(mfPlayer)
+        `when`(claimService.isInteractionAllowed(mfPlayerId, claim)).thenReturn(true)
+        val position = MfBlockPosition.fromBukkitBlock(block)
+        val area = if (refused) {
+            MfLockedArea(factionId = claimFactionId, name = "Vault", area = MfCuboidArea(position, position))
+        } else {
+            null
+        }
+        `when`(lockedAreaService.getRefusingArea(mfPlayer, player, claim, position)).thenReturn(area)
+        return fixture.event to area
+    }
+
     // Helper functions
 
     private fun createBasicFixture(): BlockPlaceListenerTestFixture {
@@ -264,6 +342,8 @@ class BlockPlaceListenerTest {
         val services = mock(com.dansplugins.factionsystem.service.Services::class.java)
         `when`(medievalFactions.services).thenReturn(services)
         embassyService = defaultEmbassyService(services)
+        lockedAreaService = mock(MfLockedAreaService::class.java)
+        `when`(services.lockedAreaService).thenReturn(lockedAreaService)
         `when`(services.gateService).thenReturn(gateService)
         `when`(services.claimService).thenReturn(claimService)
         `when`(services.factionService).thenReturn(factionService)

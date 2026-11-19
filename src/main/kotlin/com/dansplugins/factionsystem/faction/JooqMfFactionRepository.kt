@@ -14,6 +14,7 @@ import com.dansplugins.factionsystem.jooq.Tables.MF_FACTION_APPLICATION
 import com.dansplugins.factionsystem.jooq.Tables.MF_FACTION_INVITE
 import com.dansplugins.factionsystem.jooq.Tables.MF_FACTION_MEMBER
 import com.dansplugins.factionsystem.jooq.Tables.MF_LOCKED_BLOCK
+import com.dansplugins.factionsystem.jooq.Tables.MF_LOCKED_ENTITY
 import com.dansplugins.factionsystem.jooq.tables.records.MfFactionApplicationRecord
 import com.dansplugins.factionsystem.jooq.tables.records.MfFactionInviteRecord
 import com.dansplugins.factionsystem.jooq.tables.records.MfFactionMemberRecord
@@ -162,6 +163,9 @@ class JooqMfFactionRepository(
             if (departedLockOwners.isNotEmpty()) {
                 transactionalDsl.deleteFrom(MF_LOCKED_BLOCK)
                     .where(MF_LOCKED_BLOCK.PLAYER_ID.`in`(departedLockOwners.map(MfPlayerId::value)))
+                    .execute()
+                transactionalDsl.deleteFrom(MF_LOCKED_ENTITY)
+                    .where(MF_LOCKED_ENTITY.PLAYER_ID.`in`(departedLockOwners.map(MfPlayerId::value)))
                     .execute()
             }
             val warEnds = WarEndOutboxWriter.appendForFactionDeletion(

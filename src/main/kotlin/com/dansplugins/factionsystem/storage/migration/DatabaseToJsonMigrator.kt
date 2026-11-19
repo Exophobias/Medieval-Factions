@@ -11,9 +11,11 @@ import com.dansplugins.factionsystem.gate.MfGateCreationContextRepository
 import com.dansplugins.factionsystem.gate.MfGateRepository
 import com.dansplugins.factionsystem.interaction.MfInteractionStatusRepository
 import com.dansplugins.factionsystem.law.MfLawRepository
+import com.dansplugins.factionsystem.lockedarea.MfLockedAreaRepository
 import com.dansplugins.factionsystem.locks.MfLockRepository
 import com.dansplugins.factionsystem.player.MfPlayerRepository
 import com.dansplugins.factionsystem.relationship.MfFactionRelationshipRepository
+import com.dansplugins.factionsystem.relationship.rival.MfFactionRivalRepository
 
 /**
  * Migrates data from database storage to JSON storage
@@ -45,7 +47,12 @@ class DatabaseToJsonMigrator(
     private val targetDuelRepo: MfDuelRepository,
     private val targetDuelInviteRepo: MfDuelInviteRepository,
     private val sourceEmbassyRepo: MfEmbassyRepository? = null,
-    private val targetEmbassyRepo: MfEmbassyRepository? = null
+    private val targetEmbassyRepo: MfEmbassyRepository? = null,
+    private val sourceRivalRepo: MfFactionRivalRepository? = null,
+    private val targetRivalRepo: MfFactionRivalRepository? = null,
+    // Locked areas (#1393). Optional so existing callers keep compiling; the migrate command passes both.
+    private val sourceLockedAreaRepo: MfLockedAreaRepository? = null,
+    private val targetLockedAreaRepo: MfLockedAreaRepository? = null
 ) {
 
     fun migrate(): MigrationResult {
@@ -71,13 +78,15 @@ class DatabaseToJsonMigrator(
             )
         }
 
+        // The target was verified empty: these are new records, not updates of source-store versions.
+        // IDs and all gameplay fields remain unchanged; optimistic versions start at the new store's first revision.
         var totalMigrated = 0
         try {
             // Migrate players
             plugin.logger.info("Migrating players...")
             val players = sourcePlayerRepo.getPlayers()
             players.forEach { player ->
-                targetPlayerRepo.upsert(player)
+                targetPlayerRepo.upsert(player.copy(version = 0))
             }
             totalMigrated += players.size
             plugin.logger.info("Migrated ${players.size} players")
@@ -86,7 +95,7 @@ class DatabaseToJsonMigrator(
             plugin.logger.info("Migrating factions...")
             val factions = sourceFactionRepo.getFactions()
             factions.forEach { faction ->
-                targetFactionRepo.upsert(faction)
+                targetFactionRepo.upsert(faction.copy(version = 0))
             }
             totalMigrated += factions.size
             plugin.logger.info("Migrated ${factions.size} factions")
@@ -97,7 +106,7 @@ class DatabaseToJsonMigrator(
             factions.forEach { faction ->
                 val laws = sourceLawRepo.getLaws(faction.id)
                 laws.forEach { law ->
-                    targetLawRepo.upsert(law)
+                    targetLawRepo.upsert(law.copy(version = 0))
                     lawCount++
                 }
             }
@@ -112,6 +121,15 @@ class DatabaseToJsonMigrator(
             }
             totalMigrated += relationships.size
             plugin.logger.info("Migrated ${relationships.size} relationships")
+
+            // Migrate rivals
+            if (sourceRivalRepo != null && targetRivalRepo != null) {
+                plugin.logger.info("Migrating rivals...")
+                val rivals = sourceRivalRepo.getRivals()
+                rivals.forEach { rival -> targetRivalRepo.insert(rival) }
+                totalMigrated += rivals.size
+                plugin.logger.info("Migrated ${rivals.size} rivals")
+            }
 
             // Migrate claims
             plugin.logger.info("Migrating claims...")
@@ -134,10 +152,22 @@ class DatabaseToJsonMigrator(
             plugin.logger.info("Migrating locks...")
             val locks = sourceLockRepo.getLockedBlocks()
             locks.forEach { lock ->
-                targetLockRepo.upsert(lock)
+                targetLockRepo.upsert(lock.copy(version = 0))
             }
             totalMigrated += locks.size
             plugin.logger.info("Migrated ${locks.size} locked blocks")
+            val lockedEntities = sourceLockRepo.getLockedEntities()
+            lockedEntities.forEach { lockedEntity ->
+                targetLockRepo.upsertLockedEntity(lockedEntity.copy(version = 0))
+            }
+            totalMigrated += lockedEntities.size
+            plugin.logger.info("Migrated ${lockedEntities.size} locked entities")
+            if (sourceLockedAreaRepo != null && targetLockedAreaRepo != null) {
+                val lockedAreas = sourceLockedAreaRepo.getLockedAreas()
+                lockedAreas.forEach { targetLockedAreaRepo.upsert(it.copy(version = 0)) }
+                totalMigrated += lockedAreas.size
+                plugin.logger.info("Migrated ${lockedAreas.size} locked areas")
+            }
 
             // Migrate interaction statuses
             plugin.logger.info("Migrating interaction statuses...")
@@ -156,7 +186,7 @@ class DatabaseToJsonMigrator(
             plugin.logger.info("Migrating gates...")
             val gates = sourceGateRepo.getGates()
             gates.forEach { gate ->
-                targetGateRepo.upsert(gate)
+                targetGateRepo.upsert(gate.copy(version = 0))
             }
             totalMigrated += gates.size
             plugin.logger.info("Migrated ${gates.size} gates")
@@ -167,7 +197,7 @@ class DatabaseToJsonMigrator(
             players.forEach { player ->
                 val context = sourceGateContextRepo.getContext(player.id)
                 if (context != null) {
-                    targetGateContextRepo.upsert(context)
+                    targetGateContextRepo.upsert(context.copy(version = 0))
                     contextCount++
                 }
             }
@@ -191,7 +221,7 @@ class DatabaseToJsonMigrator(
             plugin.logger.info("Migrating duels...")
             val duels = sourceDuelRepo.getDuels()
             duels.forEach { duel ->
-                targetDuelRepo.upsert(duel)
+                targetDuelRepo.upsert(duel.copy(version = 0))
             }
             totalMigrated += duels.size
             plugin.logger.info("Migrated ${duels.size} duels")
@@ -240,9 +270,12 @@ class DatabaseToJsonMigrator(
         targetPlayerRepo.getPlayers().size.takeIf { it > 0 }?.let { existing += "$it players" }
         targetFactionRepo.getFactions().size.takeIf { it > 0 }?.let { existing += "$it factions" }
         targetRelationshipRepo.getFactionRelationships().size.takeIf { it > 0 }?.let { existing += "$it faction relationships" }
+        targetRivalRepo?.getRivals()?.size?.takeIf { it > 0 }?.let { existing += "$it faction rivals" }
         targetClaimRepo.getClaims().size.takeIf { it > 0 }?.let { existing += "$it claims" }
         targetEmbassyRepo?.getAll()?.size?.takeIf { it > 0 }?.let { existing += "$it embassies" }
         targetLockRepo.getLockedBlocks().size.takeIf { it > 0 }?.let { existing += "$it locked blocks" }
+        targetLockRepo.getLockedEntities().size.takeIf { it > 0 }?.let { existing += "$it locked entities" }
+        targetLockedAreaRepo?.getLockedAreas()?.size?.takeIf { it > 0 }?.let { existing += "$it locked areas" }
         targetGateRepo.getGates().size.takeIf { it > 0 }?.let { existing += "$it gates" }
         targetDuelRepo.getDuels().size.takeIf { it > 0 }?.let { existing += "$it duels" }
         return existing

@@ -150,6 +150,8 @@ With `mf.force.rename` (default: op), a faction name or ID can be given before t
 
 Display names are optional, plain text, and limited to 64 characters. They accept letters, digits, spaces, apostrophes, hyphens, underscores, periods, commas, and parentheses. Faction names and IDs remain the keys for commands, uniqueness, and integrations. `%medievalfactions_faction_name%` shows the display name; `%medievalfactions_faction_canonical_name%` exposes the key for integrations.
 
+With `mf.force.desc` (default: op), `/f set description FactionName -- New description` sets the description of any faction (by name or ID; quote a multi-word name), without checking that faction's change-description role permission. The `--` is what marks the faction: a description without it, such as `/f set description Rivals beware`, still sets your own faction's description, even when it starts with a faction's name. A name before `--` that matches no faction is refused. The base `mf.desc` node is still required.
+
 ### `/faction flag [list|set]` or `/f flag [list|set]`
 **Permissions:**
 - `mf.flag.list` (default: true)
@@ -192,11 +194,30 @@ An ended active embassy enters a 14-day clearing period. Guests may break blocks
 - `/f claim 2` - Claims chunks in a circular 2-chunk radius
 - `/f claim circle 2` - Same as above; `circle` is an explicit alias for the default radius-claiming behavior
 
-**Notes:**
-- Each chunk claimed requires power. Your faction must have enough power to claim land.
+**Notes:** 
+- Each chunk claimed requires power. Your faction must have enough power to claim land. By default a chunk costs one power; servers can change this, per world too, with `factions.claimPowerCost` and `factions.claimPowerCostByWorld` (see [CONFIG.md](CONFIG.md)).
 - Maximum claim radius is configurable (default: 3).
 - The claimed area is a circle (chunks within the given radius of your current chunk), not a square.
+- Servers can restrict where claims go: chunks listed in `factions.blockedClaimChunks` are skipped, `factions.maxClaimDistance` keeps new claims near the faction's existing land, and `factions.preventConqueringSurroundedChunks` stops an enemy chunk enclosed by its owner's claims from being conquered until a neighbouring chunk is taken (see [CONFIG.md](CONFIG.md)).
 - With `mf.force.claim` (default: op), a faction name or ID can be given before the radius (`/f claim FactionName [radius]`, or `/f claim circle FactionName [radius]`) to claim land on behalf of any faction, including one you are not in. The target faction's own claim role permission is not checked; its power limit, contiguity and contested-chunk rules still apply. A lone number is always read as a radius. Quote a multi-word faction name (`/f claim "My Faction" 2`). `/f claim auto` and `/f claim fill` do not take a faction.
+
+### `/faction claim square <size>` / `/faction claim rectangle <sizeX> <sizeZ>`
+**Permission:** `mf.claim.square` / `mf.claim.rectangle` respectively (default: true)  
+**Description:** Claims a square or rectangle of chunks centred on the chunk you are standing in. Sizes are side lengths in chunks.  
+**Usage:**
+- `/f claim square 3` - Claims the 3x3 chunks around you
+- `/f claim rectangle 5 2` - Claims 5 chunks east-west by 2 chunks north-south
+
+**Notes:**
+- Each side may be from 1 up to `factions.maxClaimRadius` x 2 + 1 chunks (7 at the default radius of 3), so a square can reach as far as the widest `/f claim [radius]` circle.
+- On a side of even length the extra row or column is on the east (positive X) or south (positive Z) side of your chunk.
+- Power, contiguity and contested-chunk rules are the same as for `/f claim [radius]`, and with `mf.force.claim` a faction name can be given before the size (`/f claim square FactionName 3`).
+
+![Top-down render: a 3x3 square of claimed chunks on the left and a 5x2 rectangle on the right, touching](docs/images/claims/claim-shapes.jpg)
+
+![Chat: /f claim square 3 claims 9 chunks, /f claim rectangle 5 2 claims 10 chunks, and /f claim square 99 is refused with "must be between 1 and 7 chunks along each side"](docs/images/claims/claim-shapes-chat.png)
+
+*One faction ran `/f claim square 3` and a second ran `/f claim rectangle 5 2` from the chunk next to it (north is up). The square is centred on the sender; the 5x2 rectangle has its extra row on the south side. The render is the test world and the plugin's stored claims after the run, drawn with Strata. Captured with scripted bot clients on a throwaway Spigot 1.21.1 test server running a pre-release build of Medieval Factions; the server's real chat output, drawn as Minecraft chat.*
 
 ### `/faction claim auto` or `/f claim auto`
 **Permission:** both `mf.claim.auto` and `mf.autoclaim` (default: true)
@@ -229,12 +250,43 @@ An ended active embassy enters a 14-day clearing period. Guests may break blocks
 - Requires the `TOGGLE_AUTOUNCLAIM` faction role permission to toggle. The Owner role is granted it; a role with no setting of its own for it follows its `TOGGLE_AUTOCLAIM` setting.
 - While enabled, a chunk is only unclaimed for a member whose role has the `UNCLAIM` faction permission and who holds `mf.unclaim`.
 
+### `/faction area` or `/f area`
+**Permission:** `mf.area` (Patriam grants Admin and above; default false)  
+**Description:** Locked areas: named cuboids inside your faction's territory in which only the players and roles you list may place, break or use blocks (#1393).  
+**Usage:**
+- `/f area pos1` and `/f area pos2` - Mark the block you are standing on as a corner
+- `/f area create [name]` - Create a locked area between the two corners. Every chunk it touches must be claimed by your faction. Names are 1 to 32 letters, digits, `-` or `_`.
+- `/f area delete [name]` - Delete an area
+- `/f area list` - List your faction's areas, their corners and who has access
+- `/f area add [name] [player]` / `/f area add [name] role [role]` - Let a player, or every member holding a role, build and use blocks in the area
+- `/f area remove [name] [player]` / `/f area remove [name] role [role]` - Take that access away
+
+**Notes:**
+- Everything except `list` needs the `MANAGE_LOCKED_AREAS` faction role permission. The Owner role of a new faction is granted it; a role with no setting of its own for it follows its `CLAIM` setting, so owners of existing factions can use it without their roles being changed.
+- An area only adds to territory protection: players who may not build in the claim at all are still refused. Inside the area, members whose role has `MANAGE_LOCKED_AREAS`, and players with `/f bypass` on, are never refused.
+- An area protects only land its faction still holds; unclaimed or lost chunks inside it are not protected. Locked blocks keep their own access lists: an accessor of a locked chest inside an area can still open it.
+- Corners are exact block positions (they do not snap to chunks), and the area covers only the Y levels between them.
+- A faction can have any number of areas, each with its own players and roles. Where areas overlap, a player must be allowed by every area containing the block.
+- More answers are in the [FAQ](FAQ.md#locked-areas).
+
 ### `/faction unclaimall` or `/f unclaimall`
 **Permission:** `mf.unclaimall` (default: true)
 **Description:** Unclaims all land owned by your faction.
 **Usage:** `/f unclaimall`, then `/f unclaimall confirm` (or click **[Confirm]**)
 **Admin usage:** with `mf.force.unclaim` (default: op), `/f unclaimall FactionName` unclaims all land owned by the named faction (name or ID), without disbanding it and without checking that faction's role permissions. A name that matches no faction is refused; it never falls back to your own faction.
 **Notes:** This action requires confirmation and cannot be undone. Run without `confirm`, the command removes nothing: it reports how many chunks the faction holds and offers a **[Confirm]** button, which re-runs it with `confirm` appended (for the admin form, the button names the faction by ID). Adding `confirm` as the last argument yourself (`/f unclaimall confirm`, `/f unclaimall FactionName confirm`) unclaims immediately.
+
+### `/faction claim show` or `/f claim show`
+**Permission:** `mf.claim.show` or `mf.showclaim` (default: true)  
+**Description:** Marks the borders of claims within 4 chunks of you with wool for 15 seconds: lime for your own faction's land, red for any other faction's. The markers replace the top block of each border column, are visible only to you, and change nothing in the world; the real blocks reappear when the time is up.  
+**Usage:** `/f claim show`  
+**Notes:** Borders between two chunks held by the same faction are not marked, so each faction's territory is outlined as a whole.
+
+![Side by side: left, the stored claims (a 3x3 square and a 5x2 rectangle); right, lime wool around the viewer's own faction and red wool around the other faction](docs/images/claims/claim-show-pair.jpg)
+
+![Chat: /f claim show replies "Claim borders within 4 chunks are marked with wool for 15 seconds: lime for your faction, red for others. Only you can see them."](docs/images/claims/claim-show-chat.png)
+
+*Left: the stored claims. Right: the wool markers the player's client was actually sent, read from the bot's own view of the world and drawn into a copy of it with Strata (in game only that player sees them, and no world block changes). Gaps in the lines are where the top block is foliage. Captured with scripted bot clients on a throwaway Spigot 1.21.1 test server running a pre-release build of Medieval Factions; the server's real chat output, drawn as Minecraft chat.*
 
 ### `/faction claim check` or `/f claim check`
 **Permission:** `mf.claim.check` or `mf.checkclaim` (default: true)
@@ -256,6 +308,8 @@ An ended active embassy enters a 14-day clearing period. Guests may break blocks
 **Usage:** `/f sethome`
 **Notes:** The home must be set in your faction's claimed territory.
 
+**Admin usage:** with `mf.force.sethome` (default: op), `/f sethome FactionName` (name or ID; quote a multi-word name) sets the named faction's home at your location without checking its set-home role permission. The location must still be in that faction's territory. A name that matches no faction is refused.
+
 ### `/faction home` or `/f home`
 **Permission:** `mf.home` (default: true)
 **Description:** Teleports you to your faction's home location.
@@ -263,6 +317,24 @@ An ended active embassy enters a 14-day clearing period. Guests may break blocks
 **Notes:** There is a configurable teleport delay (default: 5 seconds). A successful teleport starts a 30-minute cooldown for that player. The cooldown survives reconnects and normal restarts through player data. A cancelled or failed teleport does not start it. Set `factions.factionHomeCooldownMinutes` to `0` to disable the cooldown.
 
 ## Diplomacy & Warfare
+
+**Forced diplomacy (admins):** each diplomacy command below has a force node — `mf.force.declarewar`, `mf.force.makepeace`, `mf.force.ally`, `mf.force.breakalliance`, `mf.force.vassalize` and `mf.force.grantindependence` (all default: op). With it, naming two factions acts for both of them at once: `/f declarewar FactionA FactionB`, `/f vassalize Liege Vassal`, and so on. Quote multi-word names (`/f ally "Red Kingdom" Blue`) or give a faction ID.
+
+- No role permission, consent from the other faction or moderator approval is needed: an alliance, peace or vassalage takes effect immediately, and a half-finished one (a pending alliance request, a one-sided war) is completed.
+- The rules that keep relationships consistent still apply: no war between allies or between liege and vassal (or with a pending vassalization request between them), no war on a neutral faction, no alliance while at war, no vassal with two lieges and no vassalage cycles. Break the alliance, make peace or grant independence first.
+- Both factions get the usual notifications, the sender gets a summary, and the change is written to the server log.
+- Arguments the normal command already accepts keep their normal meaning: when the whole text names a faction (`/f declarewar Red Kingdom` with a faction called "Red Kingdom"), you act for your own faction as before. The base node (`mf.declarewar`, `mf.ally`, ...) is still required.
+
+```mermaid
+flowchart TD
+    A["/f declarewar A B<br/>(sender has mf.force.declarewar)"] --> B{"Does the whole text<br/>name one faction?"}
+    B -- yes --> N["Normal command:<br/>your own faction acts"]
+    B -- no --> C{"A and B both<br/>resolve to factions?"}
+    C -- no --> R["Refused: no such faction"]
+    C -- yes --> D{"Relationship rules<br/>(ally, vassal, neutral)"}
+    D -- broken --> R2["Refused with the reason"]
+    D -- ok --> W["A ⇄ B at war, both notified,<br/>logged to console"]
+```
 
 ### `/faction ally [faction]` or `/f ally [faction]`
 **Permission:** `mf.ally` (default: true)
@@ -274,10 +346,32 @@ An ended active embassy enters a 14-day clearing period. Guests may break blocks
 **Description:** Breaks an existing alliance with another faction.
 **Usage:** `/f breakalliance OtherFaction`
 
+### `/faction rival [faction]` or `/f rival [faction]`
+**Permission:** `mf.rival` (default: true)  
+**Description:** Names another faction as one of your faction's rivals. A rivalry is one-sided (the other faction does not have to agree) and is for show: it is listed under "Rivals" in `/f info` and the other faction is told, but it does not change war, protection, power or any other rule. It needs the same faction role permission as declaring war (`DECLARE_WAR`). An ally cannot be named as a rival.  
+**Usage:** `/f rival OtherFaction`
+
+### `/faction unrival [faction]` or `/f unrival [faction]`
+**Permission:** `mf.rival` (default: true)  
+**Description:** Ends a rivalry your faction named. With `factions.minimumRivalryHours` above `0`, a rivalry can only be ended once it is that old.  
+**Usage:** `/f unrival OtherFaction`
+
+```mermaid
+stateDiagram-v2
+    [*] --> NoRivalry
+    NoRivalry --> Rival: /f rival B (A not allied with B)
+    Rival --> Rival: /f unrival B before minimumRivalryHours
+    Rival --> NoRivalry: /f unrival B
+    Rival --> [*]: A or B disbanded
+```
+
+Rivals are stored apart from alliances, wars and vassalage (table `mf_faction_rival`, or `rivals.json` with JSON storage), so they do not appear in `/f relationship view`, the REST API's `/api/relationships`, PlaceholderAPI relationship placeholders or the DPC sync.
+
 ### `/faction declarewar [faction]` or `/f declarewar [faction]`
-**Permission:** `mf.declarewar` (default: true)
-**Description:** Declares war on another faction. If `factions.warDeclarationRequiresApproval` is enabled in config, the declaration will be held for moderator approval. When approval is required, you can optionally include a reason: `/f declarewar EnemyFaction -- reason for war`.
-**Usage:** `/f declarewar EnemyFaction`
+**Permission:** `mf.declarewar` (default: true)  
+**Description:** Declares war on another faction. If `factions.warDeclarationRequiresApproval` is enabled in config, the declaration will be held for moderator approval. When approval is required, you can optionally include a reason: `/f declarewar EnemyFaction -- reason for war`. If `factions.truceDurationMinutes` is above `0`, war cannot be declared on a faction you made peace with until the truce ends.  
+**Usage:** `/f declarewar EnemyFaction`  
+**Notes:** A rivalry (`/f rival`) is not needed first; rivalries have no effect on war.
 
 ### `/faction makepeace [faction]` or `/f makepeace [faction]`
 **Permission:** `mf.makepeace` (default: true)
@@ -306,6 +400,21 @@ An ended active embassy enters a 14-day clearing period. Guests may break blocks
 **Usage:** `/f relationship remove Faction1 Faction2 ally`
 
 ## Vassalage System
+
+### `/faction vassalage [subcommand]` or `/f vassalage [subcommand]`
+**Description:** Gathers the vassalage commands under one name. Each subcommand except `rescind` runs the existing command listed beside it, with that command's permission, role permission and behaviour, and the existing commands below keep working unchanged.
+
+| Subcommand | Same as | Permission |
+| --- | --- | --- |
+| `/f vassalage offer [faction]` | `/f vassalize [faction]` | `mf.vassalize` |
+| `/f vassalage accept [faction]` | `/f swearfealty [faction]` | `mf.swearfealty` |
+| `/f vassalage decline [faction]` | `/f declinevassalization [faction]` | `mf.declinevassalization` |
+| `/f vassalage revolt` | `/f declareindependence` | `mf.declareindependence` |
+| `/f vassalage release [vassal]` | `/f grantindependence [vassal]` | `mf.grantindependence` |
+| `/f vassalage rescind [faction]` | (new) | `mf.vassalize` |
+
+`rescind` withdraws a vassalization offer your faction sent that the other faction has not yet accepted. It needs the same permissions as sending the offer: `mf.vassalize` and the `VASSALIZE` faction role permission. The other faction is told the offer was withdrawn. An offer still held for moderator approval (`factions.vassalizeDeclarationRequiresApproval`) is withdrawn from the approval queue instead; the other faction was never told of it, so it is not notified. If the offer was already accepted, use `release` instead. Tab-completion lists the factions your faction has a pending offer to.  
+**Usage:** `/f vassalage offer SmallTown`, `/f vassalage rescind SmallTown`
 
 ### `/faction vassalize [faction]` or `/f vassalize [faction]`
 **Permission:** `mf.vassalize` (default: true)
@@ -352,9 +461,10 @@ An ended active embassy enters a 14-day clearing period. Guests may break blocks
 **Usage:** `/f role set PlayerName Officer`
 
 ### `/faction role create [name]` or `/f role create [name]`
-**Permission:** `mf.role.create` (default: true)
-**Description:** Creates a new role in your faction.
-**Usage:** `/f role create Guard`
+**Permission:** `mf.role.create` (default: true)  
+**Description:** Creates a new role in your faction.  
+**Usage:** `/f role create Guard`  
+**Notes:** A role can be named `Owner` (in any case) only when the faction has no Owner role and the creator's role may modify (`MODIFY_ROLE`) every role in the faction, because the Owner role is granted every permission that an add-on registers. `mf.force.role` skips this check.
 
 ### `/faction role delete [name]` or `/f role delete [name]`
 **Permission:** `mf.role.delete` (default: true)
@@ -362,9 +472,24 @@ An ended active embassy enters a 14-day clearing period. Guests may break blocks
 **Usage:** `/f role delete Guard`
 
 ### `/faction role rename [name] [new name]` or `/f role rename [name] [new name]`
-**Permission:** `mf.role.rename` (default: true)
-**Description:** Renames a role in your faction.
-**Usage:** `/f role rename Guard Protector`
+**Permission:** `mf.role.rename` (default: true)  
+**Description:** Renames a role in your faction.  
+**Usage:** `/f role rename Guard Protector`  
+**Notes:** Renaming a role to `Owner` (in any case) follows the same rule as `/f role create`: the renamer's role must be able to modify every role in the faction. Renaming the Owner role to something else means it is no longer treated as the Owner role, so it stops receiving add-on permissions automatically and `/f admin setleader` creates a new Owner role.
+
+### `/faction role move [name] [up|down]` or `/f role move [name] [up|down]`
+**Permission:** `mf.role.move` (default: true)  
+**Description:** Moves a role one place up or down your faction's role list, for example to list a new role above an older one. The order only changes how roles are listed; it does not grant or remove anything. Moving a role needs the same faction permission as renaming it: `MODIFY_ROLE` for that role.  
+**Usage:** `/f role move Duke up`
+
+![Animation: /f role list shows Owner, Officer, Member, Duke; after /f role move Duke up, the list shows Owner, Officer, Duke, Member](docs/images/role-move/role-move.gif)
+
+*`/f role move Duke up` moves Duke one place up, above Member. Captured with a scripted bot client on a throwaway Spigot 1.21.1 test server running Medieval Factions 10.2.1-SNAPSHOT; the server's real chat output, drawn as Minecraft chat.*
+
+### `/faction role setprefix [role] (prefix)` or `/f role setprefix [role] (prefix)`
+**Permission:** `mf.role.setprefix` (default: true)  
+**Description:** Sets the prefix shown for a role's members, such as `[Knight]`, or clears it when no prefix is given. `&` colour codes are allowed, and a prefix can be up to 32 characters long, colour codes included. Roles have no prefix until one is set, and a role without one changes nothing in chat. Once set, the prefix appears in front of the member's name in faction, ally and vassal chat and, when `chat.enableDefaultChatFormatting` is on, in public chat (see [Chat Settings](CONFIG.md#chat-settings)). It is also available to other plugins as the PlaceholderAPI placeholder `%medievalfactions_faction_role_prefix%` (alias `%medievalfactions_faction_rank_prefix%`), which is empty for a role without a prefix or a player without a faction. Setting a prefix needs the same faction permission as renaming the role: `MODIFY_ROLE` for that role. `/f role view` shows the prefix and, to those who may set it, a `[Set prefix]` button that fills in this command.  
+**Usage:** `/f role setprefix Knight &6[Knight]` sets it; `/f role setprefix Knight` clears it. Quote a role name with spaces: `/f role setprefix "High Priest" [HP]`.
 
 ### `/faction role setdefault [name]` or `/f role setdefault [name]`
 **Permission:** `mf.role.setdefault` (default: true)
@@ -378,7 +503,7 @@ An ended active embassy enters a 14-day clearing period. Guests may break blocks
 
 ## Laws
 
-Laws are numbered from 1 in the order `/f law list` shows them. Where a command takes a law, it can be given by that number or by the law's ID. Each command also needs the matching faction role permission (`ADD_LAW`, `LIST_LAWS`, `REMOVE_LAW`, `EDIT_LAW`, `MOVE_LAW`).
+Laws are numbered from 1 in the order `/f law list` shows them. Where a command takes a law, it can be given by that number or by the law's ID. Each command also needs the matching faction role permission (`ADD_LAW`, `LIST_LAWS`, `REMOVE_LAW`, `EDIT_LAW`, `MOVE_LAW`; `/f law section` uses `EDIT_LAW`).
 
 ### `/faction law add [law]` or `/f law add [law]`
 **Permission:** `mf.law.add` and `mf.addlaw` (both required; default: true)
@@ -386,9 +511,13 @@ Laws are numbered from 1 in the order `/f law list` shows them. Where a command 
 **Usage:** `/f law add "No griefing within faction territory"`
 
 ### `/faction law list` or `/f law list`
-**Permission:** `mf.law.list` and `mf.laws` (both required; default: true)
-**Description:** Lists all laws of your faction.
-**Usage:** `/f law list`
+**Permission:** `mf.law.list` and `mf.laws` (both required; default: true)  
+**Description:** Lists the laws of your faction, or of the named faction, ten to a page with links to the previous and next pages. Laws with no section are listed first, as before; each section set with `/f law section` follows under its own heading, in the order of its lowest-numbered law, and every law keeps its global number. A single number is read as a page of your own faction's laws unless a faction has that name.  
+**Usage:** `/f law list [faction] [page]`
+
+![Chat: /f law list shows laws 1 to 10 with remove, edit and move buttons and Previous page / Page 1 / Next page links; /f law list 2 shows laws 11 and 12](docs/images/law-list/law-list.png)
+
+*A faction with twelve laws: page 1 holds ten, `/f law list 2` shows the rest. Captured with a scripted bot client on a throwaway Spigot 1.21.1 test server running Medieval Factions 10.2.1-SNAPSHOT; the server's real chat output, drawn as Minecraft chat.*
 
 ### `/faction law remove [number]` or `/f law remove [number]`
 **Permission:** `mf.law.remove` and `mf.removelaw` (both required; default: true)
@@ -404,6 +533,11 @@ Laws are numbered from 1 in the order `/f law list` shows them. Where a command 
 **Permission:** `mf.law.move` (default: true)
 **Description:** Moves a law to a new position in the list; the laws in between shift up or down by one. The new position must be a whole number from 1 to the faction's number of laws. If only the law is given, the new position is asked for in chat.
 **Usage:** `/f law move 3 1`
+
+### `/faction law section [number] [section]` or `/f law section [number] [section]`
+**Permission:** `mf.law.section` (default: true)  
+**Description:** Puts a law under a free-text section, such as `Trade` or `Warfare`, or, when no section is given, takes it out of its section. Sections only group the laws in `/f law list`: law numbers stay global, so law 3 is still law 3 whichever section it is in, and `/f law move` still moves a law by its global number. A section name can be up to 64 characters long; laws are grouped by section ignoring case. Needs the `EDIT_LAW` faction role permission, the same as `/f law edit`.  
+**Usage:** `/f law section 3 Trade` sets law 3's section; `/f law section 3` clears it.
 
 ## Gates
 
@@ -437,9 +571,9 @@ Laws are numbered from 1 in the order `/f law list` shows them. Where a command 
 ## Locks & Access Control
 
 ### `/lock [cancel]`
-**Permission:** `mf.lock` (default: true)
-**Aliases:** `/verschlieBen`, `/verschliessen`, `/verrouiller`
-**Description:** Enables lock mode. Right-click on a block to lock it.
+**Permission:** `mf.lock` (default: true)  
+**Aliases:** `/verschlieBen`, `/verschliessen`, `/verrouiller`  
+**Description:** Enables lock mode. Right-click on a block, armour stand or item frame to lock it.  
 **Usage:**
 - `/lock` - Enables lock mode
 - `/lock cancel` - Cancels lock mode
@@ -454,6 +588,11 @@ Laws are numbered from 1 in the order `/f law list` shows them. Where a command 
 
 **Notes:** Normally you can only unlock blocks you locked yourself. With `mf.force.unlock` (default: op), unlock mode also works on blocks locked by another player — a message naming the lock owner whose protection was bypassed is shown — and breaking another player's locked block unlocks it instead of being refused. (A faction role can also grant a lock bypass for unlock mode, independently of this permission.)
 
+Armour stands and item frames are identified by entity id instead of coordinates. Right-clicking one in an accessor mode runs these forms for you:
+- `/accessors list entity [entity id] (page)`
+- `/accessors add entity [entity id] (player)`
+- `/accessors remove entity [entity id] (player)`
+
 ### `/accessors list`
 **Permission:** `mf.accessors.list` (default: true)
 **Aliases:** `/accessoren list`, `/accesseurs list`
@@ -461,16 +600,24 @@ Laws are numbered from 1 in the order `/f law list` shows them. Where a command 
 **Usage:** `/accessors list`
 
 ### `/accessors add`
-**Permission:** `mf.accessors.add` or `mf.grantaccess` (default: true)
-**Aliases:** `/accessoren add`, `/accesseurs add`
-**Description:** Right-click on a locked block, then click on a player to grant them access.
-**Usage:** `/accessors add`
+**Permission:** `mf.accessors.add` or `mf.grantaccess` (default: true)  
+**Aliases:** `/accessoren add`, `/accesseurs add`  
+**Description:** Right-click on a locked block, then click on a player to grant them access.  
+**Usage:**
+- `/accessors add` - Enables add mode
+- `/accessors add [x] [y] [z] [player]` - Grants a player access to the locked block at those coordinates
+- `/accessors add [x] [y] [z] role [role]` - Grants access to every member of the lock owner's faction who holds that role (by name or id). Only roles of the lock owner's own faction can be added, and only the lock owner or a player on the block's access list can add one. The **Add role** button under `/accessors list` fills in this command.
+
+**Notes:** A role accessor follows the role: a member given the role gets access, a member whose role changes loses it, and the role grants nothing if it is deleted or the lock owner leaves the faction (which also removes the owner's locks). Holding a listed role does not let a player manage the access list; that stays with the owner and the players listed by name.
 
 ### `/accessors remove`
-**Permission:** `mf.accessors.remove` or `mf.revokeaccess` (default: true)
-**Aliases:** `/accessoren remove`, `/accesseurs remove`
-**Description:** Right-click on a locked block, then click on a player to revoke their access.
-**Usage:** `/accessors remove`
+**Permission:** `mf.accessors.remove` or `mf.revokeaccess` (default: true)  
+**Aliases:** `/accessoren remove`, `/accesseurs remove`  
+**Description:** Right-click on a locked block, then click on a player to revoke their access.  
+**Usage:**
+- `/accessors remove` - Enables remove mode
+- `/accessors remove [x] [y] [z] [player]` - Revokes a player's access to the locked block at those coordinates
+- `/accessors remove [x] [y] [z] role [role]` - Takes a role off the block's access list. A role that has since been deleted can be removed by its id, which is what the ✖ button next to it in `/accessors list` does.
 
 ## Duels
 
@@ -515,6 +662,19 @@ Laws are numbered from 1 in the order `/f law list` shows them. Where a command 
 **Usage:** `/f setmaxpower PlayerName 50`, then `/f fillpower PlayerName`; `/f setmaxpower PlayerName reset` restores the server default.
 
 Power edits work for online and known offline players. Setting or filling current power also resets the stored logout power used by offline decay. Current power above the maximum remains available for faction power and loses power normally on death or through offline decay; it does not regenerate further until it is below the maximum. Personal maximums also contribute to the faction's maximum power, power displays and placeholders.
+
+### `/power setfixed [player] [amount]`
+**Permission:** `mf.power.fixed` or `mf.force.power` (default: op)  
+**Aliases:** `/macht setfixed`, `/pouvoir setfixed`  
+**Description:** Fixes a player's power at an amount that never increases or decreases while it is set (admin command). The player's power becomes that amount, and power gained online and lost offline over time, power gained on a kill, power lost on death and `/power set` all leave it unchanged. Running it again replaces the fixed amount. `/f power` shows that the player's power is fixed.  
+**Usage:** `/power setfixed PlayerName 15`  
+**Notes:** The amount must lie between `players.minPower` and `players.maxPower` when it is set, as for `/power set`. A fixed amount is not adjusted afterwards if those settings change. Faction power, claim limits and the power scoreboard use the fixed amount like any other power value.
+
+### `/power clearfixed [player]`
+**Permission:** `mf.power.fixed` or `mf.force.power` (default: op)  
+**Aliases:** `/macht clearfixed`, `/pouvoir clearfixed`  
+**Description:** Removes a fixed power set with `/power setfixed` (admin command). The player keeps the fixed amount as their current power, and it changes normally from there.  
+**Usage:** `/power clearfixed PlayerName`
 
 ### `/faction bonuspower [faction] [amount]` or `/f bonuspower [faction] [amount]`
 **Permission:** `mf.force.bonuspower` (default: op)
@@ -683,6 +843,7 @@ The `mf.admin` permission grants access to all admin commands including:
 - `mf.power.set` - Set player power
 - `mf.power.fill` - Fill player power to their maximum
 - `mf.power.setmax` - Set or reset a player's personal maximum power
+- `mf.power.fixed` - Fix a player's power and clear it (`/power setfixed`, `/power clearfixed`)
 - `mf.admin.create` - Create leaderless factions
 - `mf.admin.protection` - Set protection in admin-managed faction claims
 - `mf.admin.setleader` - Set faction leaders
@@ -698,15 +859,25 @@ The `mf.force.*` nodes (all `default: op`) do not add new commands — each one 
 |------------|---------|--------|
 | `mf.force.addmember` | [`/f addmember`](#faction-addmember-faction-player-or-f-addmember-faction-player) | Forcefully adds a player to a faction. |
 | `mf.force.bonuspower` | [`/f bonuspower`](#faction-bonuspower-faction-amount-or-f-bonuspower-faction-amount) | Sets a faction's bonus power. |
+| `mf.force.ally` | [`/f ally`](#diplomacy--warfare) | Allies two named factions at once (`/f ally A B`), without consent or approval. |
+| `mf.force.breakalliance` | [`/f breakalliance`](#diplomacy--warfare) | Breaks the alliance between two named factions. |
 | `mf.force.claim` | [`/f claim`](#faction-claim-radius-or-f-claim-radius) | Claims land on behalf of another faction, bypassing its role permissions. |
+| `mf.force.declarewar` | [`/f declarewar`](#diplomacy--warfare) | Puts two named factions at war (`/f declarewar A B`), without approval. |
+| `mf.force.desc` | [`/f set description`](#faction-set-namedescriptionprefix-value-or-f-set-namedescriptionprefix-value) | Sets another faction's description (`/f set description Faction -- text`), bypassing its role permissions. |
 | `mf.force.flag` | [`/f flag list`, `/f flag set`](#faction-flag-listset-or-f-flag-listset) | Lists/sets flags on another faction, bypassing its role permissions. |
 | `mf.force.join` | [`/f join`](#faction-join-faction-or-f-join-faction), [`/f addmember`](#faction-addmember-faction-player-or-f-addmember-faction-player) | Joins a faction without an invite (confirmation prompt, or `-f` to skip it). Also grants `/f addmember`. |
 | `mf.force.kick` | [`/f kick`](#faction-kick-player-or-f-kick-player) | Targets a faction other than your own; the target faction's role check still applies. |
 | `mf.force.power` | `/f setpower`, `/f fillpower`, `/f setmaxpower` and their `/power` forms | Sets, fills or changes a player's maximum power (alternative to the individual power permissions). |
 | `mf.force.rename` | [`/f set name`](#faction-set-namedescriptionprefix-value-or-f-set-namedescriptionprefix-value) | Targets a faction other than your own; the target faction's role check still applies. |
+| `mf.force.grantindependence` | [`/f grantindependence`](#diplomacy--warfare) | Releases a vassal from its liege (`/f grantindependence Liege Vassal`). |
+| `mf.force.makepeace` | [`/f makepeace`](#diplomacy--warfare) | Makes peace between two named factions at once. |
+| `mf.force.role` | [`/f role`](#roles--permissions) | Views and edits another faction's roles, role permissions and member roles (`/f role FactionName <subcommand> ...`), bypassing its role permissions. |
+| `mf.force.sethome` | [`/f sethome`](#faction-sethome-or-f-sethome) | Sets another faction's home at your location (inside its territory), bypassing its role permissions. |
+| `mf.force.unclaim` | [`/f unclaim`](#faction-unclaim-radius-or-f-unclaim-radius), [`/f unclaimall`](#faction-unclaimall-or-f-unclaimall) | Unclaims another faction's land (around you, or all of it), bypassing its role permissions. |
 | `mf.force.unlock` | [`/unlock`](#unlock-cancel), block breaking | Unlocks blocks locked by another player. |
+| `mf.force.vassalize` | [`/f vassalize`](#diplomacy--warfare) | Makes one named faction the vassal of another at once (`/f vassalize Liege Vassal`), without consent or approval. |
 
-Every `mf.force.*` node that lets a faction be named follows the same rule: when a faction is named, the force permission replaces that faction's own role-permission check, so an admin does not need to be a member. The command's base node (`mf.kick`, `mf.rename`, `mf.claim`, `mf.unclaim`, `mf.unclaimall`, `mf.flag.*`, `mf.role.*`) is still required.
+Every `mf.force.*` node that lets a faction be named follows the same rule: when a faction is named, the force permission replaces that faction's own role-permission check, so an admin does not need to be a member. The command's base node (`mf.kick`, `mf.rename`, `mf.desc`, `mf.sethome`, `mf.claim`, `mf.unclaim`, `mf.unclaimall`, `mf.flag.*`, `mf.role.*`, and the diplomacy commands' own nodes) is still required. The forced diplomacy nodes go one step further and act for both factions, as described under [Diplomacy & Warfare](#diplomacy--warfare).
 
 ## Notes
 

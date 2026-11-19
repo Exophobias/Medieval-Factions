@@ -14,9 +14,12 @@ This document provides detailed information about all configuration options avai
 - [PVP Settings](#pvp-settings)
 - [Faction Settings](#faction-settings)
 - [Faction Default Flags](#faction-default-flags)
+- [Power Scoreboard](#power-scoreboard)
 - [Chat Settings](#chat-settings)
 - [Duels](#duels)
 - [Dynmap Integration](#dynmap-integration)
+- [Slimefun Integration](#slimefun-integration)
+- [WorldGuard Integration](#worldguard-integration)
 - [Gates](#gates)
 - [Developer Options](#developer-options)
 - [REST API](#rest-api)
@@ -141,6 +144,37 @@ silences the warning.
 **Description:** Database password for authentication.
 **Security Note:** Consider using environment variables or secure storage for production passwords.
 
+### Connection pool settings (`hikaricp.properties`)
+**Type:** Optional file, `plugins/MedievalFactions/hikaricp.properties`  
+**Default:** No file. The plugin does not create one, and without it the connection pool uses HikariCP's own defaults, as it always has.  
+**Description:** Any [HikariCP setting](https://github.com/brettwooldridge/HikariCP#gear-configuration-knobs-baby) can be tuned by putting it in this file, one `name=value` per line. Settings for the JDBC driver itself take a `dataSource.` prefix. `database.url` in `config.yml` always takes precedence over `jdbcUrl` in the file, and `database.username` / `database.password` take precedence over `username` / `password` when they are set in `config.yml`. The file is read when the plugin enables and by `/mf migrate`. A setting HikariCP does not recognise stops the database from opening, with HikariCP's error in the server log, rather than being silently ignored.
+
+```properties
+maximumPoolSize=5
+connectionTimeout=10000
+maxLifetime=1800000
+dataSource.cachePrepStmts=true
+```
+
+How the pool settings are put together when the database is opened:
+
+```mermaid
+flowchart TD
+    A[Plugin enables or /mf migrate runs] --> B{hikaricp.properties<br/>in the data folder?}
+    B -- no --> C[HikariCP defaults, as before]
+    B -- yes --> D[Every setting in the file]
+    D --> E{Unknown setting name?}
+    E -- yes --> F[HikariCP error in the log;<br/>the database does not open]
+    E -- no --> G[Apply config.yml over it]
+    C --> G
+    G --> H[jdbcUrl = database.url, always]
+    H --> I{database.username / password<br/>set in config.yml?}
+    I -- yes --> J[config.yml values win]
+    I -- no --> K[Values from the file, if any, are kept]
+    J --> L[Open the pool]
+    K --> L
+```
+
 ### JSON Storage
 
 When `storage.type` is set to `json`, the following options apply:
@@ -189,10 +223,17 @@ The power system determines how much land a faction can claim and player impact 
 **Range:** Any positive integer
 
 ### `players.maxPower`
-**Type:** Integer
-**Default:** `20`
-**Description:** The maximum power a player can accumulate.
+**Type:** Integer  
+**Default:** `20`  
+**Description:** The maximum power a player can accumulate. An administrative fixed power or personal maximum override takes precedence. Otherwise faction leaders use `players.leaderMaxPower` instead when it is set.  
 **Range:** Any positive integer
+
+### `players.leaderMaxPower`
+**Type:** Number  
+**Default:** Not set (commented out in `config.yml`)  
+**Description:** A separate maximum power for faction leaders, the members holding their faction's `Owner` role (the role `/faction admin setleader` assigns; a faction can have several). When it is not set, leaders use `players.maxPower` like everyone else, so nothing changes until a server opts in. When it is set, it replaces `players.maxPower` for leaders everywhere a maximum applies: power gained over time, power gained on a kill, the highest value `/power set` accepts, the player max power shown by `/faction power` and the `%medievalfactions_faction_player_max_power%` and `%medievalfactions_faction_player_power_full%` placeholders, and the faction's maximum member power (which feeds its maximum power), which counts each leader at this value. Players in no faction always use `players.maxPower`. It may be higher or lower than `players.maxPower`.  
+A player who stops being a leader (a role change, leaving the faction, or the faction being disbanded) keeps the power they had until the next scheduled power update (see `players.powerUpdateIntervalMinutes`); that update lowers anything above `players.maxPower` down to `players.maxPower`. Their power is lowered to the cap, never reset. The same happens to a leader above a `players.leaderMaxPower` that was lowered. Removing the setting again does not lower anyone: as when `players.maxPower` is lowered today, a player above the cap keeps that power, does not gain more, and decays to below it while offline.  
+**Range:** Any number above 0; a value of 0 or less, or one that is not a number, counts as not set
 
 ### `players.minPower`
 **Type:** Integer
@@ -207,10 +248,38 @@ The power system determines how much land a faction can claim and player impact 
 **Range:** Any positive integer
 
 ### `players.hoursToReachMinPower`
-**Type:** Integer
-**Default:** `72`
-**Description:** Number of hours required to reach minimum power from initial power through deaths.
+**Type:** Integer  
+**Default:** `72`  
+**Description:** Number of hours an offline player takes to decay from the power they had at logout down to `players.minPower`. A faction's power is the sum of its members' power, so a faction whose members are all offline loses some power at every power update.  
 **Range:** Any positive integer
+
+### `players.powerUpdateIntervalMinutes`
+**Type:** Integer  
+**Default:** `15`  
+**Description:** Minutes between scheduled power updates, the moment online players gain power and offline players lose it. Changing the interval changes how often power moves, not how fast: each update advances the gain and decay curves by the interval, so `hoursToReachMaxPower` and `hoursToReachMinPower` still hold. Takes effect after a server restart. A value of 0 or below falls back to 15.  
+**Range:** Any positive integer
+
+### `players.disablePowerGainOverTime`
+**Type:** Boolean  
+**Default:** `false`  
+**Description:** When `true`, online players no longer gain power at each power update. Power still changes through deaths, kills (`powerLostOnDeath`, `powerGainedOnKill`) and `/power set`.  
+**Values:** `true` or `false`
+
+### `players.disablePowerDecayOverTime`
+**Type:** Boolean  
+**Default:** `false`  
+**Description:** When `true`, offline players no longer lose power at each power update, so a faction whose members are all offline keeps its power.  
+**Values:** `true` or `false`
+
+**Fixed power.** To give every player a power value that only changes when an operator or another plugin sets it (for example a rank plugin that runs `power set <player> <amount>` from the console on each promotion), combine:
+
+```yaml
+players:
+  disablePowerGainOverTime: true
+  disablePowerDecayOverTime: true
+  powerLostOnDeath: 0
+  powerGainedOnKill: 0
+```
 
 ### `players.powerLostOnDeath`
 **Type:** Integer
@@ -328,6 +397,15 @@ factions:
     - TORCH
 ```
 
+**Tags:** All three wartime lists also accept Minecraft block and item tags, written with a leading `#` and quoted in YAML, for example `'#minecraft:signs'` or `'#minecraft:doors'` (`'#signs'` is read as `#minecraft:signs`). A tag matches every material in it, including tags added by data packs, and an unknown tag matches nothing. Material names and tags can be mixed in one list:
+```yaml
+factions:
+  wartimeInteractableBlocks:
+    - '#minecraft:doors'
+    - '#minecraft:buttons'
+    - STONE_BUTTON
+```
+
 ### `factions.wartimeBreakableBlocks`
 **Type:** List of Strings
 **Default:** `[]` (empty)
@@ -364,6 +442,30 @@ factions:
 **Default:** `false`
 **Description:** When `true`, factions with zero or negative total power are automatically disbanded.
 
+### `factions.leaderZeroPowerDisbandsFaction`
+**Type:** Boolean  
+**Default:** `false`  
+**Description:** When `true`, a faction is disbanded when a member holding its `Owner` role (the role `/faction admin setleader` assigns, matched by name regardless of case) is brought to 0 power by a death. Only a death that takes the leader from above 0 to 0 counts: power lost while offline (`players.hoursToReachMinPower`), set with `/power set`, or already at 0 before the death never disbands a faction. With several `Owner` members, any one of them is enough. The disband goes through the same path as `/faction disband` (the `FactionDisbandEvent` is raised and can be cancelled by another plugin, claims and gates are released), the faction's members are notified, and the server log records which leader's death caused it. If `factions.zeroPowerFactionsGetDisbanded` already disbands the faction on that death, this setting adds nothing.
+
+```mermaid
+flowchart TD
+    D[Player dies] --> L{Power lost on death?}
+    L -- no --> X[Nothing]
+    L -- yes --> Z{zeroPowerFactionsGetDisbanded<br/>and faction power <= 0?}
+    Z -- yes --> DZ[Disband: faction at 0 power]
+    Z -- no --> E{leaderZeroPowerDisbandsFaction?}
+    E -- no --> X
+    E -- yes --> O{"Victim has the Owner role,<br/>power was > 0 and is now <= 0?"}
+    O -- no --> X
+    O -- yes --> DL["Disband: FactionDisbandEvent,<br/>claims and gates released,<br/>members notified, logged"]
+    P[Power cycle: offline decay] -.never checks.-> E
+```
+
+### `factions.minimumRivalryHours`
+**Type:** Number  
+**Default:** `0`  
+**Description:** How many hours a rivalry named with `/f rival` must last before `/f unrival` can end it. `0` lets a rivalry be ended at any time.
+
 ### `factions.vassalPowerContributionMultiplier`
 **Type:** Float
 **Default:** `0.75`
@@ -381,6 +483,32 @@ factions:
 **Default:** `false`
 **Description:** When `true`, non-faction members can right-click entities in faction territory — minecarts (including chest and hopper minecarts), boats, item frames, armour stands, animals and the like. When `false`, those interactions are blocked for anyone without interaction rights in the claim, and the player is told why. Villager trading is not covered by this option: it is governed by the `protectVillagerTrade` faction flag instead. Wilderness is not covered either; see `wilderness.interaction.prevent`. Note that `true` is more permissive than releases before this option existed: armour stands were protected then, and setting this to `true` leaves them editable by non-members.
 
+### `factions.allowHopperTransfersBetweenSameOwnerLocks`
+**Type:** Boolean  
+**Default:** `false`  
+**Description:** Hoppers cannot move items into or out of a locked block. When `true`, a transfer is allowed if both blocks involved are locked and every lock on them belongs to the same player, so a player can lock a chest and the hoppers of their own sorter or storage system and still have items flow between them. A transfer between a locked block and an unlocked one (including a hopper minecart), or between blocks locked by different players, is still refused. Accessors added with `/accessors add` do not count: only the player who placed the lock does.
+
+### `factions.allowBuildingEverywhere`
+**Type:** Boolean  
+**Default:** `false`  
+**Description:** When `true`, anyone can place and break blocks anywhere: in every faction's territory, whatever its flags and relationships, and in the wilderness, whatever the `wilderness.place.prevent` and `wilderness.break.prevent` settings. It takes precedence over those options. Only placing and breaking blocks are opened up; everything else stays protected as configured, including opening chests and doors, buckets, setting fire, and right-clicking entities. Gate blocks still cannot be placed into or broken, and a locked block can still only be broken by its owner (or with `mf.force.unlock`), which unlocks it as usual.
+
+```mermaid
+flowchart TD
+    A["Player places or breaks a block"] --> B{"Block is part of a gate?"}
+    B -- yes --> R1["Refused"]
+    B -- no --> C{"allowBuildingEverywhere?"}
+    C -- no --> N["Normal territory and wilderness rules"]
+    C -- yes --> D{"Breaking a block that<br/>another player has locked?"}
+    D -- "yes, without mf.force.unlock" --> R2["Refused"]
+    D -- no --> OK["Allowed (a lock of the breaker's own is removed)"]
+```
+
+### `factions.preventPortalGenerationInClaims`
+**Type:** Boolean  
+**Default:** `false`  
+**Description:** When `true`, when a player travels through a nether portal and the game would generate the matching portal on the other side inside a faction's territory, the portal is not generated, unless the player could build in that territory anyway (a member, or someone the faction's flags or a war let build there) or is in bypass mode. The player is told whose territory stopped it. Existing portals are unaffected, and so are portals players light themselves. What the player experiences when the portal is refused (whether they are still moved to the other world) is decided by the server software, and has not been checked in game.
+
 ### `factions.maxClaimRadius`
 **Type:** Integer
 **Default:** `3`
@@ -391,6 +519,23 @@ factions:
 **Type:** Boolean
 **Default:** `true`
 **Description:** When `true`, limits the amount of land a faction can claim based on their total power.
+
+### `factions.claimPowerCost`
+**Type:** Decimal  
+**Default:** `1.0`  
+**Description:** How much claim allowance each chunk consumes when `factions.limitLand` is `true`. Patriam first applies its configured demesne curve to faction power, retaining fractional boundaries, then compares that allowance with the combined cost of existing and proposed claims. The default cost of `1.0` preserves the existing demesne limits. A higher value makes land scarcer (without a demesne curve, `2.0` lets a faction with 10 power hold 5 chunks); a lower one makes it more plentiful. The same allowance and costs determine whether enemy territory can be conquered during war. Negative values are treated as `0`, which makes claims free. Has no effect when `factions.limitLand` is `false`.  
+**Note:** `/f power` and the Dynmap demesne line show a faction's claims against the number of chunks it could hold: its current chunks plus the additional chunks its remaining allowance buys at the cost in the viewer's world (`/f power`) or the faction's home world (Dynmap; the world of its first claim if it has no home). The console uses `factions.claimPowerCost`. Free claims display an unlimited allowance. With all costs at `1.0`, allocation checks retain the indexed claim-count path.
+
+### `factions.claimPowerCostByWorld`
+**Type:** Map of world name to Decimal  
+**Default:** `{}` (empty; every world uses `factions.claimPowerCost`)  
+**Description:** Overrides `factions.claimPowerCost` for individual worlds, for example to make land in the nether, where distances are shorter, cost more. A world not listed uses `factions.claimPowerCost`. To stop claiming in a world altogether, use `factions.blockedClaimWorlds` instead.  
+**Example:**
+```yaml
+claimPowerCostByWorld:
+  world_nether: 4.0
+  world_the_end: 2.0
+```
 
 ### `factions.contiguousClaims`
 **Type:** Boolean
@@ -403,15 +548,64 @@ factions:
 **Description:** List of world names where claiming is not allowed.
 **Example:** `["world_nether", "world_the_end"]`
 
+### `factions.blockedClaimChunks`
+**Type:** List of Strings  
+**Default:** `[]` (empty list)  
+**Description:** Chunks that can never be claimed, for example a server's spawn. Each entry is either a single chunk, `world:x:z`, or an inclusive rectangle of chunks, `world:x1:z1:x2:z2`. The numbers are chunk coordinates, not block coordinates (a block's chunk coordinate is its block coordinate divided by 16 and rounded down; the F3 debug screen shows it). `/f claim` (including a radius or `circle` claim), `/f claim fill` and auto-claiming all skip these chunks, and they cannot be conquered either. Chunks that were claimed before being listed stay claimed until they are unclaimed. Entries that do not match either form are ignored.  
+**Example:** `["world:-2:-2:1:1", "world_nether:0:0"]` blocks the 4x4 chunks around the overworld origin and one chunk in the nether.
+
+### `factions.maxClaimDistance`
+**Type:** Integer  
+**Default:** `-1` (no limit)  
+**Description:** The furthest, in chunks, that a new claim may be from the faction's nearest existing claim in the same world. Distance is measured in a straight line between chunk coordinates (one chunk is 16 blocks). A claim of several chunks at once is allowed if any one of them is within the distance. A faction's first claim in a world is not limited. Applies to `/f claim`, conquering, and auto-claiming (auto-claiming is switched off when a chunk is too far). `-1` disables the limit.  
+**Example:** `10` keeps every new claim within 160 blocks of the faction's existing land.
+
+### `factions.preventConqueringSurroundedChunks`
+**Type:** Boolean  
+**Default:** `false`  
+**Description:** When `true`, an enemy chunk that is surrounded on all four sides (north, south, east and west) by its owner's other claims cannot be conquered. Attackers have to take the chunks on the edge of the enemy's territory first and work inwards. The player is told why when every chunk they tried to take was refused for this reason.
+
+#### How `/f claim` decides which chunks it takes
+
+The claim options above are checked in this order for `/f claim` (any radius). `/f claim fill` follows the same steps without the contiguity and distance checks, and auto-claim applies the world, blocked-chunk, power, contiguity and distance checks to the chunk being walked into.
+
+```mermaid
+flowchart TD
+    A["/f claim [radius]"] --> B{"World in<br/>blockedClaimWorlds?"}
+    B -- yes --> R1["Refused: claims not allowed in this world"]
+    B -- no --> C["Chunks in the radius"]
+    C --> D["Drop chunks listed in blockedClaimChunks"]
+    D --> E{"Chunk already<br/>claimed?"}
+    E -- no --> K["Claimable"]
+    E -- "yes, by an enemy" --> F{"preventConqueringSurroundedChunks<br/>and enclosed by its owner?"}
+    F -- yes --> X["Skipped"]
+    F -- no --> G{"At war, and the owner's power is no<br/>more than the claims it would keep?"}
+    G -- yes --> K
+    G -- no --> X
+    K --> H{"Anything claimable?"}
+    H -- no --> R2["Refused, saying why:<br/>surrounded, blocked, or nothing to claim"]
+    H -- yes --> I{"limitLand and not<br/>enough power?"}
+    I -- yes --> R3["Refused: demesne limit"]
+    I -- no --> J{"contiguousClaims and<br/>not adjacent?"}
+    J -- yes --> R4["Refused: not contiguous"]
+    J -- no --> L{"Further than maxClaimDistance<br/>from the faction's claims?"}
+    L -- yes --> R5["Refused: too far"]
+    L -- no --> S["Chunks claimed"]
+```
+
+![Chat: a claim succeeds, a claim inside a blocked chunk is refused with "This chunk cannot be claimed.", and a claim six chunks away is refused with "New claims must be within 2 chunks of your faction's existing claims in this world."](docs/images/claims/claim-restrictions.png)
+
+*`blockedClaimChunks: ["world:-16:-6:-15:-3"]` and `maxClaimDistance: 2`. A normal claim, then one inside the blocked rectangle, then one six chunks from the faction's land. Captured with scripted bot clients on a throwaway Spigot 1.21.1 test server running a pre-release build of Medieval Factions; the server's real chat output, drawn as Minecraft chat.*
+
 ### `factions.actionBarTerritoryIndicator`
-**Type:** Boolean
-**Default:** `true`
-**Description:** When `true`, shows territory information in the action bar when entering new chunks.
+**Type:** Boolean  
+**Default:** `true`  
+**Description:** When `true`, shows the name of the territory the player is standing in (a faction, or wilderness) in the action bar above the hotbar. The text is sent again every second for as long as the option is on, so it stays on screen and does not fade out; the `titleTerritory*` timings below do not apply to it. It is also sent when a player moves into territory held by a different faction, and when they join. The every-second refresh is set up at startup, so turning the option off takes effect after a restart.
 
 ### `factions.titleTerritoryIndicator`
-**Type:** Boolean
-**Default:** `true`
-**Description:** When `true`, shows territory information as a title when entering new chunks.
+**Type:** Boolean  
+**Default:** `true`  
+**Description:** When `true`, shows the territory's name (and the faction's description as a subtitle) as a title in the middle of the screen when a player moves into territory held by a different faction or into wilderness, and when they join. The title fades in, stays and fades out according to the three `titleTerritory*` timings below. A territory name that stays on screen without fading is the action bar indicator (`factions.actionBarTerritoryIndicator`), not this title.
 
 ### `factions.titleTerritoryFadeInLength`
 **Type:** Integer
@@ -432,14 +626,23 @@ factions:
 **Note:** 20 ticks = 1 second
 
 ### `factions.allowNeutrality`
-**Type:** Boolean
-**Default:** `false`
-**Description:** When `true`, allows factions to declare themselves as neutral, preventing them from participating in wars.
+**Type:** Boolean  
+**Default:** `false`  
+**Description:** When `true`, allows factions to declare themselves as neutral, preventing them from participating in wars. When `false`, the `neutral` flag is cleared on every faction that has it at the next startup.
 
 ### `factions.warDeclarationRequiresApproval`
 **Type:** Boolean
 **Default:** `false`
 **Description:** When `true`, war declarations require moderator approval before taking effect. Players with the `mf.approve` permission can approve or deny pending war declarations using `/faction approve` and `/faction deny`. Players can optionally include a reason by appending `-- <reason>` after the faction name.
+
+### `factions.truceDurationMinutes`
+**Type:** Integer  
+**Default:** `0`  
+**Description:** Length of the truce, in minutes, that starts when two factions make peace (both sides have run `/faction makepeace`). During the truce neither faction can declare war on the other; `/faction declarewar` tells the player how many minutes are left. `0` or less turns truces off, which is the default, so existing servers see no change. Truce end times are kept in `truces.yml` in the plugin's data folder so that a restart does not end them. The truce is checked by `/faction declarewar`, by `/faction approve` for a pending war declaration (the request is kept, so it can be approved once the truce ends), and by `/faction invoke` when the ally being called in is under truce with the enemy. Operator commands that set relationships directly are not blocked.
+
+![Chat: Founder declares war on Eastholm; Founder and Rival each run /f makepeace and the factions are at peace; Founder's second /f declarewar Eastholm is refused: You are in a truce with Eastholm and cannot declare war on them for another 30 minute(s)](docs/images/relations/truce.png)
+
+*`truceDurationMinutes: 30`. Two factions go to war, both sides make peace, and a new declaration is refused with the minutes left. Each command is prefixed with the name of the bot that typed it. Captured with scripted bot clients on a throwaway Spigot 1.21.1 test server; the server's real chat output, drawn as Minecraft chat.*
 
 ### `factions.allyDeclarationRequiresApproval`
 **Type:** Boolean
@@ -457,10 +660,18 @@ factions:
 **Description:** Display name for players who are not in any faction.
 
 ### `factions.factionHomeTeleportDelay`
-**Type:** Integer
-**Default:** `5`
-**Description:** Delay (in seconds) before teleporting to faction home.
-**Note:** Movement cancels the teleport.
+**Type:** Integer  
+**Default:** `5`  
+**Description:** Delay (in seconds) before teleporting to faction home.  
+**Note:** Taking damage, teleporting by other means or logging out cancels the teleport. Walking does not.
+
+### `factions.respawnAtFactionHome`
+**Type:** Boolean  
+**Default:** `false`  
+**Description:** When `true`, a player who dies respawns at their faction's home instead of the world spawn. Leaving the End is not affected. A bed or respawn anchor still takes priority, and players whose faction has no home (or whose home is in an unloaded world) respawn as usual.  
+**Values:** `true` or `false`  
+**Respawn-only homes:** the respawn does not check `mf.home` or the faction's `GO_HOME` role permission. To make dying the only way to reach the faction home, turn this on and take `mf.home` away from players in your permissions plugin, which blocks `/f home`. Use `mf.home` rather than `GO_HOME`, because each faction's owner controls its own role permissions.
+
 
 ### `factions.factionHomeCooldownMinutes`
 **Type:** Integer
@@ -558,12 +769,61 @@ These settings define the default values for faction flags when a new faction is
 **Description:** The arms a new faction starts with, as the code issued by whichever plugin owns heraldry on the server. Empty means the faction bears no arms. Medieval Factions stores this value and reads nothing from it; see [FACTION_FLAGS.md](FACTION_FLAGS.md#coatofarms).
 **Note:** Leaving the key out of the file has the same effect as setting it empty, so an existing install needs no edit unless every new faction is meant to share one coat of arms.
 
+### `factions.defaults.flags.allowMobGriefing`
+**Type:** Boolean  
+**Default:** `true`  
+**Description:** Default setting for whether mobs can change blocks in faction territory (endermen taking blocks, zombies breaking doors, ravagers and other mobs trampling crops and farmland, withers breaking blocks, sheep eating grass). Existing factions that never set the flag use this value. See `FACTION_FLAGS.md`.
+
+### `factions.forcedFlags`
+**Type:** List of flag names  
+**Default:** `[]`  
+**Description:** Flags that are fixed for every faction. A forced flag always reads as its value under `factions.defaults.flags`, whatever a faction set before, and `/faction flag set` refuses to change it, including for holders of `mf.force.flag`. The value each faction stored is left in place, so taking a flag off the list restores every faction's own setting. Names are case-insensitive; unknown names are ignored. `color` cannot be forced. Read at startup.  
+**Example:**
+```yaml
+factions:
+  defaults:
+    flags:
+      allowFriendlyFire: true
+      neutral: false
+  forcedFlags:
+  - allowFriendlyFire
+  - neutral
+```
+
+![Chat: /f flag set allowFriendlyFire true is refused with "The allowFriendlyFire flag is set by the server for every faction and cannot be changed."; /f flag list shows allowMobGriefing (Boolean): true](docs/images/flags/forced-flag.png)
+
+*`forcedFlags: [allowFriendlyFire]`. Changing the forced flag is refused, and the new `allowMobGriefing` flag appears in `/f flag list` with its default. Captured with scripted bot clients on a throwaway Spigot 1.21.1 test server running a pre-release build of Medieval Factions; the server's real chat output, drawn as Minecraft chat.*
+
+## Power Scoreboard
+
+### `powerScoreboard.enabled`
+**Type:** Boolean  
+**Default:** `false`  
+**Description:** When `true`, each online player sees a sidebar scoreboard with their own power and, if they are in a faction, the faction's power and max power. A player whose scoreboard has already been set by another plugin is left alone, so the sidebar never replaces a scoreboard Medieval Factions did not create. When the plugin is disabled, players showing the sidebar get the server's main scoreboard back. The setting is read at startup, so a change needs a restart.
+
+| `language: en-US` | `language: de-DE` |
+|---|---|
+| ![Sidebar titled Power: Faction max power 20, Faction power 5, Your power 5](docs/images/power-scoreboard/sidebar-en.png) | ![Sidebar titled Macht: Max. Fraktionsmacht 20, Deine Macht 5, Fraktionsmacht 5](docs/images/power-scoreboard/sidebar-de.png) |
+
+*The power sidebar of a faction's founder just after `/f create`, with `powerScoreboard.enabled: true`. Captured with a scripted bot client on a throwaway Spigot 1.21.1 test server running Medieval Factions 10.2.1-SNAPSHOT. The titles, lines and scores are the ones the server sent to the bot; the client sorts lines by score, highest first, so lines with equal scores can appear in either order.*
+
+### `powerScoreboard.updateIntervalSeconds`
+**Type:** Integer  
+**Default:** `5`  
+**Description:** How often, in seconds, the power scoreboard is refreshed. Values below `1` are treated as `1`. Only used when `powerScoreboard.enabled` is `true`.
+
 ## Chat Settings
 
 ### `chat.enableDefaultChatFormatting`
 **Type:** Boolean
 **Default:** `true`
 **Description:** When `true`, enables Medieval Factions custom chat formatting.
+
+### `chat.prefixWorlds`
+**Type:** List of Strings  
+**Default:** `[]` (empty list: everyone sees the prefix)  
+**Description:** The worlds whose players see the faction prefix (`[FactionName]`, or the faction's prefix if it has one) that `chat.enableDefaultChatFormatting` adds to public chat. When the list is not empty, a player in any other world sees the same message without the prefix, in the format the message had before Medieval Factions added its prefix (the server's normal `<Player> message` unless another chat plugin changed it first). It is the reader's world that counts, not the speaker's. Useful on a multi-world server where factions only matter in some worlds. Faction, ally and vassal chat channels are not affected. Has no effect when `chat.enableDefaultChatFormatting` is `false`. A chat plugin that changes the message format after Medieval Factions has handled the message does not affect what players outside these worlds see.  
+**Example:** `["Factions", "Factions_nether"]`
 
 ### `chat.faction.format`
 **Type:** String
@@ -573,8 +833,24 @@ These settings define the default values for faction flags when a new faction is
 - `${factionColor}` - Faction's color
 - `${faction}` - Faction display name (falls back to its canonical name)
 - `${role}` - Player's role
+- `${rolePrefix}` - The prefix of the player's role, set with `/f role setprefix`, or nothing when the role has none
 - `${displayName}` - Player's display name
 - `${message}` - The chat message
+
+**Role prefixes:** when the sender's role has a prefix (`/f role setprefix`), it is shown in front of `${displayName}` in all three channel formats, followed by a space, and the colour the format gives the name is restored after it. A format that contains `${rolePrefix}` puts the prefix there instead, and gets no second copy in front of the name. A role without a prefix, which is every role until one is set, leaves every message exactly as before. With `chat.enableDefaultChatFormatting` on, public chat shows the prefix between the faction tag and the name in the same way: `[Faction] [Knight] Alice: hello`.
+
+```mermaid
+flowchart TD
+    M[Member sends a chat message] --> P{Role has a prefix?}
+    P -- no --> U[Message formatted exactly as before]
+    P -- yes --> C{Faction, ally or vassal channel?}
+    C -- yes --> T{"Format contains ${rolePrefix}?"}
+    T -- yes --> X["Prefix placed at ${rolePrefix}"]
+    T -- no --> N["Prefix placed in front of ${displayName}"]
+    C -- "no: public chat" --> D{chat.enableDefaultChatFormatting?}
+    D -- yes --> F["[Faction] [Knight] Alice: message"]
+    D -- no --> O[Message left to the server and other chat plugins]
+```
 
 ### `chat.vassals.format`
 **Type:** String
@@ -683,6 +959,74 @@ Dynmap integration allows faction claims to be displayed on a dynamic web map.
 **Default:** `0.35`
 **Description:** Controls transparency of territory fill color.
 **Range:** 0.0 (invisible) to 1.0 (solid)
+
+## Slimefun Integration
+
+Slimefun checks with every protection plugin it knows before a player uses, breaks or places one of its blocks or items. With this option on, Medieval Factions registers itself with Slimefun as one of those plugins, so outsiders cannot use or break Slimefun machines in claimed land (#1750). It needs Slimefun installed and does nothing without it; Medieval Factions loads and runs normally when Slimefun is absent.
+
+Slimefun's checks follow the rules Medieval Factions already applies to ordinary blocks; no new option decides who may do what:
+
+```mermaid
+flowchart TD
+    A[Slimefun asks: may this player do this here?] --> B{slimefun.protection.enabled?}
+    B -- false --> Y[Allowed: Medieval Factions does not object]
+    B -- true --> C{Attack on a player?}
+    C -- yes --> Y2[Allowed here; Medieval Factions' PvP rules<br/>decide when the damage happens]
+    C -- no --> D{Location claimed?}
+    D -- no, wilderness --> Y
+    D -- yes --> M{Attack on a mob, and the claim's faction<br/>has enableMobProtection off?}
+    M -- yes --> Y
+    M -- no --> E{"Same claim rules as ordinary blocks:<br/>member, vassal/liege flags, alliesCanInteractWithLand,<br/>at war with pvp.enableWartimeBlockDestruction"}
+    E -- allowed --> Y
+    E -- not allowed --> F{Bypass on and mf.bypass?}
+    F -- yes --> Y
+    F -- no --> G{"Break: block in factions.wartimeBreakableBlocks?<br/>Use: door with factions.nonMembersCanInteractWithDoors,<br/>or block in factions.wartimeInteractableBlocks?"}
+    G -- yes --> Y
+    G -- no --> N[Refused by Slimefun]
+```
+
+### `slimefun.protection.enabled`
+**Type:** Boolean  
+**Default:** `false`  
+**Description:** When `true` and Slimefun is installed, Medieval Factions registers a protection module with Slimefun. In claimed land, a player whom the claim rules above do not allow cannot use, break or place Slimefun blocks, or use Slimefun items on entities there. The wartime lists (`factions.wartimeBreakableBlocks`, `factions.wartimeInteractableBlocks`) and `factions.nonMembersCanInteractWithDoors` apply to Slimefun blocks by their block type, exactly as they do to ordinary blocks. Placing a Slimefun block is refused to outsiders even in wartime, because Slimefun does not say which block is being placed. Wilderness is not restricted. The option is read at startup, so a restart is needed after changing it. If it is on but Slimefun is not installed, a warning is logged at startup.
+
+## WorldGuard Integration
+
+These options keep factions from claiming land that WorldGuard already protects, such as spawn or a market (#1630). They need WorldGuard 7 installed and do nothing without it; Medieval Factions loads and runs normally when WorldGuard is absent. Existing claims are never changed: a chunk claimed before the option was turned on stays claimed.
+
+When the option is on, every way of claiming checks each chunk: `/f claim` (with or without a radius), `/f claim square`, `/f claim rectangle`, `/f claim fill` and autoclaim (`/f claim auto`). A chunk counts as overlapping a region when any part of the region lies inside the chunk's full column, from the bottom of the world to the top. The world's `__global__` region is ignored.
+
+```mermaid
+flowchart TD
+    A[Claim requested for a chunk] --> B{worldGuard.blockClaimsInRegions?}
+    B -- false --> OK[Claim checks continue as before]
+    B -- true --> C{WorldGuard installed?}
+    C -- no --> OK
+    C -- yes --> D{Any region overlaps the chunk column?<br/>__global__ ignored}
+    D -- no --> OK
+    D -- yes --> E{Every overlapping region exempt?<br/>listed in exemptRegions, or<br/>sets a flag in exemptFlags}
+    E -- yes --> OK
+    E -- no --> R[Chunk refused]
+    R --> R1["/f claim, square, rectangle, fill: chunk skipped, player told;<br/>refused outright if every chunk is in a region"]
+    R --> R2[Autoclaim: chunk silently skipped]
+```
+
+### `worldGuard.blockClaimsInRegions`
+**Type:** Boolean  
+**Default:** `false`  
+**Description:** When `true` and WorldGuard is installed, new claims are refused in chunks that overlap a WorldGuard region. A radius or fill claim skips those chunks, claims the rest and tells the player how many were skipped. Autoclaim walks over them without claiming. If the option is on but WorldGuard is not installed, a warning is logged at startup and claiming is not restricted.
+
+### `worldGuard.exemptRegions`
+**Type:** List of Strings  
+**Default:** `[]` (empty list)  
+**Description:** IDs of WorldGuard regions that never block claims, matched without regard to case.  
+**Example:** `["market", "farmland"]`
+
+### `worldGuard.exemptFlags`
+**Type:** List of Strings  
+**Default:** `[]` (empty list)  
+**Description:** A region that sets any of these WorldGuard flags never blocks claims. A state flag, such as `build`, only counts when it is set to `allow`; any other flag counts when it is set to any value. This lets regions that are open to building, or that carry a marker flag, stay claimable without listing each one.  
+**Example:** `["build"]`
 
 ## Gates
 
@@ -828,7 +1172,7 @@ for the full server-side semantics.
 
 When usage reporting is enabled, startup and each command use send a small event (plugin name, event name, plugin version or command name) to the author's trace server. Nothing about players or the server is included: no player names, UUIDs, IPs, world names or server addresses. Sending happens off the main thread, never blocks a tick, and is dropped silently if the trace server cannot be reached.
 
-This reporting is **off by default** in the Patriam fork. It is separate from the [DPC Community API](#dpc-community-api) integration, which shares faction data and is opt-in. The plugin says on every startup whether reporting is on, and why it is off. Two switches outside this file win over `usage-reporting.enabled`: `enabled: false` in `plugins/trace/config.yml` turns reporting off for every plugin on the server that reports to trace, and the environment variables `TRACE_USAGE_REPORTING=off` and `DO_NOT_TRACK=1` turn it off for the whole process. Details: https://github.com/Stephenson-Software/trace#usage-reporting.
+This reporting is **off by default** in the Patriam fork. It is separate from the [DPC Community API](#dpc-community-api) integration, which shares faction data and is opt-in. Patriam retains trace 0.2: there is no shared `plugins/trace/config.yml`, installation identifier, or expanded version tagging.
 
 ### `usage-reporting.enabled`
 **Type:** Boolean

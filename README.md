@@ -1,8 +1,11 @@
-> Patriam integration through upstream `2e9c04d0` (source `10.0.1-SNAPSHOT`). The retained
+> Patriam integration through upstream `923a0465` (source `11.0.1-SNAPSHOT`). The retained
 > `5.9.0-patriam.1-SNAPSHOT` Maven/API coordinate is a compatibility identity, not the upstream
-> source release. Shipping plugin is `.8`; `/f version` and update notices use separate source metadata.
+> source release. Shipping plugin is `5.9.0-patriam.9-SNAPSHOT`; `/f version` and update notices use separate source metadata.
 > Existing strict migrations and disabled-default trace 0.2 remain authoritative: upstream shared
-> trace tags/install IDs are excluded. Configuration advances to 7 and database auto-unclaim to V910.
+> trace tags/install IDs are excluded. Configuration advances to 8; new database migrations are V911–V916.
+> World claim costs use Patriam's existing demesne curve, and the persistent home cooldown in minutes
+> remains the sole cooldown. Native siege fences, durable succession, embassy protection and the
+> stable consumer API remain authoritative when upstream implementations overlap them.
 
 # Medieval Factions
 
@@ -15,13 +18,14 @@
 > mistake that caused it.
 >
 > The version string is marked `-patriam` and `/f version` says which build a server is running. Its
-> database migrations are numbered from **900**, leaving 9 through 899 to upstream. Once they have
+> database migrations are numbered from **900**; new upstream migrations are rebased above the
+> installed maximum (11.x additions use **911–916**). Once they have
 > been applied, going back to a stock build is not supported.
 >
 > Operator configuration uses an independent top-level `config-version`. Existing MF5-era files
 > without it are schema 0 and are upgraded automatically from the current bundled template, so new
 > defaults keep their documented positions while explicit values, credentials, and extension keys
-> are retained. Schema 5 adds the default four-chunk embassy allowance. No migration backup is
+> are retained. Schema 8 adds the upstream 11 gameplay options, preserving disabled/legacy defaults. No migration backup is
 > created. Ambiguous/future schemas and YAML nulls block startup before the database is opened.
 > Automatic MF4 conversion is blocked because its historical importer creates a backup.
 >
@@ -42,6 +46,8 @@
 > remains `5.9.0-patriam.1-SNAPSHOT`.
 >
 > Everything below this box is upstream's README.
+
+![Medieval Factions banner: a Strata render of a test-server world with the real claims of its five factions tinted and outlined in their colours](docs/images/banner.jpg)
 
 ![A Minecraft world rendered in 3D with translucent blue columns over the 29 chunks claimed by the faction Riverhold and orange columns over the 13 chunks claimed by Ashford](docs/images/claims-render.png)
 
@@ -110,6 +116,16 @@ Every plugin is listed on [dansplugins.com](https://dansplugins.com), and [Dan's
 - [Database Querying Guide](DATABASE_QUERYING.md) - How to query the database directly
 - [REST API Usage Guide](API_USAGE.md) - The opt-in HTTP API for integrating other plugins and tools
 
+### Screenshots
+
+| Seen at an angle | Seen from above (north up) |
+|---|---|
+| ![A 3D render of grassland and forest: a diamond-shaped blue territory on the left and a diamond-shaped orange territory on the right, each tinted and outlined in its faction's colour](docs/images/gallery/two-factions-oblique.jpg) | ![The same two territories from directly above: Westmarch in blue on the open grassland, Eastholm in orange at the forest edge, touching in the middle](docs/images/gallery/two-factions-top-down.jpg) |
+
+![The /f map output for the same claims: a grid of green wilderness squares with Westmarch's 13 chunks in blue and Eastholm's 13 in orange, the player's chunk marked](docs/images/gallery/two-factions-map.png)
+
+*Two factions, Westmarch and Eastholm, each ran `/f claim 2` (13 chunks in a circle) side by side, played by scripted bot clients on a throwaway Spigot 1.21.1 server running Medieval Factions 10.2.1-SNAPSHOT (main at e1b6bf1f) on a copy of a preview world. The world folder and the plugin's JSON storage were then exported with [Minecraft-USD-Exporter](https://github.com/Dans-Plugins/Minecraft-USD-Exporter) and rendered headless with [Strata](https://github.com/Preponderous-Software/strata); the territory drawn is what the plugin stored. Below, the real `/f map` output the bot received for the same claims, drawn as Minecraft chat.*
+
 ### Wiki & Additional Resources
 - [Wiki Guide](https://github.com/Dans-Plugins/Medieval-Factions/wiki/Guide)
 - [FAQ](https://github.com/Dans-Plugins/Medieval-Factions/wiki/FAQ)
@@ -152,7 +168,7 @@ To build directly on Medieval Factions, the [expansions above](#expansions) are 
 For development purposes, a Docker-based test server is available with integrated plugin hot-reloading capabilities using ServerUtils (a modern Plugman alternative).
 
 #### Setup
-1. Copy `sample.env` to `.env` and configure as needed
+1. Copy `sample.env` to `.env` and configure as needed. Optional plugins (Currencies, Dynmap, BlueMap, PlaceholderAPI, ServerUtils, Slimefun) are switched on with their `*_ENABLED` variables; Slimefun is off by default.
 2. Build the plugin: `./gradlew build`
 3. Start the test server: `./up.sh`
 

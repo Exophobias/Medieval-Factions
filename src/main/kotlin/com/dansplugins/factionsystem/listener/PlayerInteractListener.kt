@@ -220,6 +220,9 @@ class PlayerInteractListener(
                 event.player.sendMessage("$RED${plugin.language["BlockLocked", owner?.toBukkit()?.name ?: plugin.language["UnknownPlayer"]]}")
             }
             )
+            BlockInteractionPolicy.Denial.LOCKED_AREA -> event.player.sendMessage(
+                "$RED${plugin.language["CannotInteractInLockedArea", decision.ownerName]}"
+            )
             BlockInteractionPolicy.Denial.WILDERNESS -> if (plugin.config.getBoolean("wilderness.interaction.alert", true)) {
                 event.player.sendMessage("$RED${plugin.language["CannotInteractBlockInWilderness"]}")
             }

@@ -25,11 +25,15 @@ import com.dansplugins.factionsystem.gate.MfGate
 import com.dansplugins.factionsystem.gate.MfGateCreationContext
 import com.dansplugins.factionsystem.gate.MfGateId
 import com.dansplugins.factionsystem.gate.MfGateStatus
+import com.dansplugins.factionsystem.jooq.Tables.MF_PLAYER
 import com.dansplugins.factionsystem.law.JooqMfLawRepository
 import com.dansplugins.factionsystem.law.MfLaw
 import com.dansplugins.factionsystem.law.MfLawId
+import com.dansplugins.factionsystem.lockedarea.JooqMfLockedAreaRepository
+import com.dansplugins.factionsystem.lockedarea.MfLockedArea
 import com.dansplugins.factionsystem.locks.JooqMfLockRepository
 import com.dansplugins.factionsystem.locks.MfLockedBlock
+import com.dansplugins.factionsystem.locks.MfLockedEntity
 import com.dansplugins.factionsystem.player.JooqMfPlayerRepository
 import com.dansplugins.factionsystem.player.MfPlayer
 import com.dansplugins.factionsystem.player.MfPlayerId
@@ -47,6 +51,7 @@ import org.jooq.impl.DSL
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeTrue
@@ -105,6 +110,7 @@ abstract class VersionedRepositoryContract {
     private lateinit var gates: JooqMfGateRepository
     private lateinit var gateCreationContexts: JooqMfGateCreationContextRepository
     private lateinit var locks: JooqMfLockRepository
+    private lateinit var lockedAreas: JooqMfLockedAreaRepository
     private lateinit var laws: JooqMfLawRepository
     private lateinit var duels: JooqMfDuelRepository
 
@@ -140,6 +146,7 @@ abstract class VersionedRepositoryContract {
         gates = JooqMfGateRepository(plugin, dsl)
         gateCreationContexts = JooqMfGateCreationContextRepository(dsl)
         locks = JooqMfLockRepository(dsl)
+        lockedAreas = JooqMfLockedAreaRepository(dsl)
         laws = JooqMfLawRepository(dsl)
         duels = JooqMfDuelRepository(dsl)
     }
@@ -174,6 +181,42 @@ abstract class VersionedRepositoryContract {
             players.upsert(MfPlayer(existing.id, power = 5.0, powerAtLogout = 5.0))
         }
         assertEquals(12.0, players.getPlayer(existing.id)!!.power)
+    }
+
+    @Test
+    fun `player - a row written without fixed power reads as not fixed`() {
+        // Every row stored before #1682 (V15) has no fixed_power value.
+        val id = UUID.randomUUID().toString()
+        dsl.insertInto(MF_PLAYER)
+            .set(MF_PLAYER.ID, id)
+            .set(MF_PLAYER.VERSION, 3)
+            .set(MF_PLAYER.NAME, "OldTimer")
+            .set(MF_PLAYER.POWER, 7.5)
+            .set(MF_PLAYER.POWER_AT_LOGOUT, 6.0)
+            .set(MF_PLAYER.BYPASS_ENABLED, false)
+            .execute()
+
+        val loaded = players.getPlayer(MfPlayerId(id))!!
+
+        assertNull(loaded.fixedPower)
+        assertEquals(7.5, loaded.power)
+        assertEquals(3, loaded.version)
+    }
+
+    @Test
+    fun `player - fixed power round trips and a stale save that only fixes power is rejected`() {
+        val original = players.upsert(newPlayer())
+        val fixed = players.upsert(original.copy(fixedPower = 5.0))
+        assertEquals(5.0, players.getPlayer(original.id)!!.fixedPower)
+
+        assertThrows(OptimisticLockingFailureException::class.java) {
+            players.upsert(original.copy(fixedPower = 8.0))
+        }
+        assertEquals(5.0, players.getPlayer(original.id)!!.fixedPower)
+
+        val cleared = players.upsert(fixed.copy(fixedPower = null))
+        assertNull(cleared.fixedPower)
+        assertNull(players.getPlayer(original.id)!!.fixedPower)
     }
 
     // --- factions ---
@@ -343,6 +386,28 @@ abstract class VersionedRepositoryContract {
         assertEquals(listOf(accessor.id), locks.getLockedBlock(existing.id)!!.accessors)
     }
 
+    @Test
+    fun `lock - role accessors round trip and a stale save leaves them untouched`() {
+        val owner = players.upsert(newPlayer())
+        val officer = MfFactionRoleId.generate()
+        val steward = MfFactionRoleId.generate()
+        val original = locks.upsert(newLockedBlock(owner.id).copy(accessorRoleIds = listOf(officer)))
+        assertEquals(listOf(officer), original.accessorRoleIds)
+        assertEquals(listOf(officer), locks.getLockedBlock(original.id)!!.accessorRoleIds)
+        assertEquals(listOf(officer), locks.getLockedBlocks().single { it.id == original.id }.accessorRoleIds)
+
+        val newer = locks.upsert(original.copy(accessorRoleIds = listOf(officer, steward)))
+        assertEquals(setOf(officer, steward), locks.getLockedBlock(original.id)!!.accessorRoleIds.toSet())
+
+        assertThrows(OptimisticLockingFailureException::class.java) {
+            locks.upsert(original.copy(accessorRoleIds = emptyList()))
+        }
+        assertEquals(setOf(officer, steward), locks.getLockedBlock(newer.id)!!.accessorRoleIds.toSet(), "the stale save must not replace the role accessors")
+
+        locks.upsert(newer.copy(accessorRoleIds = listOf(steward)))
+        assertEquals(listOf(steward), locks.getLockedBlock(original.id)!!.accessorRoleIds)
+    }
+
     // --- laws ---
 
     @Test
@@ -357,6 +422,24 @@ abstract class VersionedRepositoryContract {
         assertEquals(first.version + 1, edited.version)
         assertEquals(1, edited.number)
         assertEquals("first, edited", edited.text)
+    }
+
+    @Test
+    fun `law - a section is stored on create and on update, and a law without one reads as none`() {
+        val faction = parentFactions.upsert(newFaction(name = "LawSections"))
+        val plain = laws.upsert(MfLaw(faction, "no section"))
+        assertNull(plain.section)
+
+        val created = laws.upsert(MfLaw(faction, "tax").copy(section = "Trade"))
+        assertEquals("Trade", laws.getLaw(created.id)!!.section)
+
+        val moved = laws.upsert(plain.copy(section = "Warfare"))
+        assertEquals("Warfare", moved.section)
+        assertEquals(1, moved.number, "setting a section keeps the law's global number")
+
+        val cleared = laws.upsert(moved.copy(section = null))
+        assertNull(laws.getLaw(cleared.id)!!.section)
+        assertEquals("no section", cleared.text)
     }
 
     @Test
@@ -521,5 +604,80 @@ abstract class VersionedRepositoryContract {
             challengerLocation = MfPosition(world, 1.0, 64.0, 1.0, 0f, 0f),
             challengedLocation = null
         )
+    }
+
+    @Test
+    fun `locked entity - a stale save is rejected and leaves the accessors untouched`() {
+        val owner = players.upsert(newPlayer())
+        val accessor = players.upsert(newPlayer())
+        val other = players.upsert(newPlayer())
+        val original = locks.upsertLockedEntity(newLockedEntity(owner.id))
+        assertEquals(1, original.version)
+        val newer = locks.upsertLockedEntity(original.copy(accessors = listOf(accessor.id)))
+        assertEquals(2, newer.version)
+
+        assertThrows(OptimisticLockingFailureException::class.java) {
+            locks.upsertLockedEntity(original.copy(accessors = listOf(other.id)))
+        }
+
+        val stored = locks.getLockedEntities().single { it.id == original.id }
+        assertEquals(2, stored.version)
+        assertEquals(listOf(accessor.id), stored.accessors)
+    }
+
+    @Test
+    fun `locked entity - removed by entity id, and with its claim`() {
+        val owner = players.upsert(newPlayer())
+        val deleted = locks.upsertLockedEntity(newLockedEntity(owner.id))
+        val unclaimed = locks.upsertLockedEntity(newLockedEntity(owner.id))
+
+        locks.deleteLockedEntity(deleted.entityId)
+        claims.delete(unclaimed.worldId, unclaimed.chunkX, unclaimed.chunkZ)
+
+        val remaining = locks.getLockedEntities().map { it.id }
+        assertFalse(deleted.id in remaining)
+        assertFalse(unclaimed.id in remaining, "the lock must go with the claim, as block locks do")
+    }
+
+    private fun newLockedEntity(ownerId: MfPlayerId): MfLockedEntity {
+        val world = UUID.randomUUID()
+        val faction = parentFactions.upsert(newFaction(name = "EntityLockOwner"))
+        claims.upsert(MfClaimedChunk(world, 0, 0, faction.id))
+        return MfLockedEntity(entityId = UUID.randomUUID(), worldId = world, chunkX = 0, chunkZ = 0, playerId = ownerId)
+    }
+
+    // --- locked areas (#1393) ---
+
+    @Test
+    fun `locked area - round trips, a stale save is rejected, and it goes with its faction`() {
+        val faction = parentFactions.upsert(newFaction(name = "AreaOwner"))
+        val listed = players.upsert(newPlayer())
+        val other = players.upsert(newPlayer())
+        val world = UUID.randomUUID()
+        val stewardRole = MfFactionRoleId.generate()
+        val original = lockedAreas.upsert(
+            MfLockedArea(
+                factionId = faction.id,
+                name = "Vault",
+                area = MfCuboidArea(MfBlockPosition(world, 10, 70, 10), MfBlockPosition(world, 0, 60, 0)),
+                accessors = listOf(listed.id),
+                accessorRoleIds = listOf(stewardRole)
+            )
+        )
+        assertEquals(1, original.version)
+        val stored = lockedAreas.getLockedAreas().single { it.id == original.id }
+        assertEquals(MfBlockPosition(world, 0, 60, 0), stored.area.minPosition)
+        assertEquals(MfBlockPosition(world, 10, 70, 10), stored.area.maxPosition)
+        assertEquals(listOf(listed.id), stored.accessors)
+        assertEquals(listOf(stewardRole), stored.accessorRoleIds)
+
+        lockedAreas.upsert(original.copy(accessors = emptyList()))
+        assertThrows(OptimisticLockingFailureException::class.java) {
+            lockedAreas.upsert(original.copy(accessors = listOf(other.id)))
+        }
+        assertEquals(emptyList<MfPlayerId>(), lockedAreas.getLockedAreas().single { it.id == original.id }.accessors)
+
+        factions.delete(faction.id)
+        assertFalse(lockedAreas.getLockedAreas().any { it.id == original.id }, "the area must go with its faction")
     }
 }

@@ -106,6 +106,12 @@ class MfFactionPowerCommand(private val plugin: MedievalFactions) : CommandExecu
                                 }"
                             )
                         }
+                        val fixedPower = mfPlayer.fixedPower
+                        if (fixedPower != null) {
+                            sender.sendMessage(
+                                "$GRAY${plugin.language["CommandFactionPowerPlayerPowerFixed", decimalFormat.format(floor(fixedPower))]}"
+                            )
+                        }
                     }
                     if (faction != null) {
                         sender.sendMessage(
@@ -130,10 +136,8 @@ class MfFactionPowerCommand(private val plugin: MedievalFactions) : CommandExecu
                                 plugin.language[
                                     "CommandFactionPowerFactionClaims",
                                     decimalFormat.format(claimCount.toLong()),
-                                    // The allowance, not the power. On the flat rule they are the same
-                                    // number; under a demesne curve they are not, and the readout has to
-                                    // show the one that decides whether the next claim is refused.
-                                    decimalFormat.format(MfDemesne.maxChunks(faction.power, MfDemesne.Settings.from(plugin.config)).toLong())
+                                    // Chunks the faction can hold at the claim power cost of the sender's world
+                                    decimalFormat.format(claimService.getClaimLimit(faction.id, faction.power, (sender as? Player)?.world?.uid))
                                 ]
                                 }"
                             )

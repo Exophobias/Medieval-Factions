@@ -3,7 +3,6 @@ package com.dansplugins.factionsystem.command.faction.claim
 import com.dansplugins.factionsystem.MedievalFactions
 import com.dansplugins.factionsystem.area.MfChunkPosition
 import com.dansplugins.factionsystem.claim.MfClaimedChunk
-import com.dansplugins.factionsystem.claim.MfDemesne
 import com.dansplugins.factionsystem.exception.WorldClaimBlockedException
 import com.dansplugins.factionsystem.faction.MfFaction
 import com.dansplugins.factionsystem.player.MfPlayer
@@ -11,6 +10,7 @@ import com.dansplugins.factionsystem.relationship.MfFactionRelationshipType.AT_W
 import dev.forkhandles.result4k.onFailure
 import org.bukkit.ChatColor.GREEN
 import org.bukkit.ChatColor.RED
+import org.bukkit.ChatColor.YELLOW
 import org.bukkit.command.Command
 import org.bukkit.command.CommandExecutor
 import org.bukkit.command.CommandSender
@@ -75,9 +75,9 @@ class MfFactionClaimFillCommand(private val plugin: MedievalFactions) : CommandE
                 plugin.server.scheduler.runTaskAsynchronously(
                     plugin,
                     Runnable saveChunks@{
-                        val chunks: Set<MfChunkPosition>?
+                        val filledChunks: Set<MfChunkPosition>?
                         try {
-                            chunks = fill(senderWorldId, senderChunkX, senderChunkZ, faction, emptySet(), 0)
+                            filledChunks = fill(senderWorldId, senderChunkX, senderChunkZ, faction, emptySet(), 0)
                         } catch (e: ClaimFillLimitReachedException) {
                             sender.sendMessage("$RED${plugin.language["CommandFactionClaimFillTooManyChunks", claimFillMaxChunks.toString()]}")
                             return@saveChunks
@@ -85,15 +85,31 @@ class MfFactionClaimFillCommand(private val plugin: MedievalFactions) : CommandE
                             sender.sendMessage("$RED${plugin.language["CommandFactionClaimFillTooDeep", claimFillMaxDepth.toString()]}")
                             return@saveChunks
                         }
-                        if (chunks == null) {
+                        if (filledChunks == null) {
                             sender.sendMessage("$RED${plugin.language["CommandFactionClaimFillNotEnoughPower"]}")
                             return@saveChunks
                         }
+                        // With worldGuard.blockClaimsInRegions, chunks overlapping a WorldGuard region are left out (#1630)
+                        val regionBlockedChunks = filledChunks.filterTo(HashSet(), claimService::isClaimBlockedByWorldGuard)
+                        if (regionBlockedChunks.isNotEmpty()) {
+                            if (regionBlockedChunks.size == filledChunks.size) {
+                                sender.sendMessage("$RED${plugin.language["CommandFactionClaimWorldGuardRegion"]}")
+                                return@saveChunks
+                            }
+                            sender.sendMessage("$YELLOW${plugin.language["CommandFactionClaimWorldGuardRegionSkipped", regionBlockedChunks.size.toString()]}")
+                        }
+                        val chunks = filledChunks - regionBlockedChunks
                         val claimService = plugin.services.claimService
-                        val claims = chunks.associateWith(claimService::getClaim)
+                        // Chunks listed in factions.blockedClaimChunks are left out of the fill
+                        val blockedChunks = chunks.filter(claimService::isChunkClaimBlocked)
+                        val claims = (chunks - blockedChunks.toSet()).associateWith(claimService::getClaim)
                         val relationshipService = plugin.services.factionRelationshipService
                         val unclaimedChunks = claims.filter { (_, claim) -> claim == null }.keys
+                        val surroundedChunks = claims
+                            .filter { (chunk, claim) -> claim != null && claim.factionId != faction.id && claimService.isConquestBlockedBySurroundingClaims(chunk, claim.factionId) }
+                            .keys
                         val contestedChunks = claims
+                            .filterKeys { it !in surroundedChunks }
                             .mapNotNull { (chunk, claim) -> claim?.let { chunk to it } }
                             .groupBy { (_, claim) -> claim.factionId }
                             .filter { (claimFactionId, claims) ->
@@ -104,20 +120,21 @@ class MfFactionClaimFillCommand(private val plugin: MedievalFactions) : CommandE
                                 // whether its land is contestable, not its raw power. The two differ
                                 // the moment a demesne curve is enabled.
                                 return@filter (relationships + reverseRelationships).any { it.type == AT_WAR } &&
-                                    MfDemesne.maxChunks(claimFaction.power, MfDemesne.Settings.from(plugin.config)) <
-                                    claimService.getClaimCount(claimFactionId) - claims.size
+                                    claimService.getClaimAllowance(claimFaction.power) <= claimService.getClaimPowerUsed(claimFactionId) - claimService.getClaimPowerCost(claims.map { (chunk, _) -> chunk })
                             }
                             .flatMap { it.value.map { (chunk, _) -> chunk } }
                         val claimableChunks = unclaimedChunks + contestedChunks
                         if (claimableChunks.isEmpty()) {
-                            sender.sendMessage("$RED${plugin.language["CommandFactionClaimFillNoClaimableChunks"]}")
+                            val reason = when {
+                                surroundedChunks.isNotEmpty() -> "CommandFactionClaimSurroundedChunk"
+                                blockedChunks.isNotEmpty() -> "CommandFactionClaimChunkBlocked"
+                                else -> "CommandFactionClaimFillNoClaimableChunks"
+                            }
+                            sender.sendMessage("$RED${plugin.language[reason]}")
                             return@saveChunks
                         }
-                        val demesne = MfDemesne.Settings.from(plugin.config)
-                        if (plugin.config.getBoolean("factions.limitLand") &&
-                            !MfDemesne.mayClaim(claimService.getClaimCount(faction.id), claimableChunks.size, faction.power, demesne)
-                        ) {
-                            sender.sendMessage("$RED${plugin.language["CommandFactionClaimFillReachedDemesneLimit", decimalFormat.format(MfDemesne.maxChunks(faction.power, demesne).toLong())]}")
+                        if (plugin.config.getBoolean("factions.limitLand") && !claimService.canAllocateClaims(faction.id, faction.power, claimableChunks)) {
+                            sender.sendMessage("$RED${plugin.language["CommandFactionClaimFillReachedDemesneLimit", decimalFormat.format(claimService.getClaimLimit(faction.id, faction.power, senderWorld.uid))]}")
                             return@saveChunks
                         }
                         claimableChunks.forEach { chunk ->
@@ -154,19 +171,7 @@ class MfFactionClaimFillCommand(private val plugin: MedievalFactions) : CommandE
         if (claim?.factionId == faction.id) return chunksToFill
         if (chunksToFill.contains(MfChunkPosition(worldId, startChunkX, startChunkZ))) return chunksToFill
         val newChunks = mutableSetOf(*chunksToFill.toTypedArray(), MfChunkPosition(worldId, startChunkX, startChunkZ))
-        // Bounded by the ALLOWANCE, not raw power. The gate above catches an over-claim either way,
-        // so this cannot let a faction take more than it may -- but bounding the search by a figure
-        // larger than it can ever hold explored a region it would then be refused, which is wasted
-        // recursion and, worse, the wrong refusal message when the depth limit fires first.
-        if (!MfDemesne.mayClaim(
-                claimService.getClaimCount(faction.id),
-                newChunks.size,
-                faction.power,
-                MfDemesne.Settings.from(plugin.config)
-            )
-        ) {
-            return null
-        }
+        if (!claimService.canAllocateClaims(faction.id, faction.power, newChunks)) return null
         if (claimFillMaxChunks > 0 && newChunks.size > claimFillMaxChunks) {
             throw ClaimFillLimitReachedException()
         }

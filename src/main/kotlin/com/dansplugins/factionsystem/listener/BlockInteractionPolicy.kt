@@ -24,7 +24,7 @@ import org.bukkit.block.data.type.Gate as FenceGateData
 
 /** Main-thread read policy shared by native interaction enforcement and public admission reads. */
 class BlockInteractionPolicy(private val plugin: MedievalFactions) {
-    enum class Denial { UNKNOWN_PLAYER, EMBASSY_BOUNDARY, EMBASSY, LOCKED, WILDERNESS, TERRITORY }
+    enum class Denial { UNKNOWN_PLAYER, EMBASSY_BOUNDARY, EMBASSY, LOCKED, LOCKED_AREA, WILDERNESS, TERRITORY }
     data class Decision(
         val denial: Denial? = null,
         val ownerName: String = "",
@@ -72,7 +72,8 @@ class BlockInteractionPolicy(private val plugin: MedievalFactions) {
         }
         val lock = parts.mapNotNull { plugin.services.lockService.getLockedBlock(MfBlockPosition.fromBukkitBlock(it)) }.firstOrNull()
         if (lock != null) {
-            if (player.uniqueId.toString() in (lock.accessors + lock.playerId).map(MfPlayerId::value)) {
+            val ownerFaction = if (lock.accessorRoleIds.isEmpty()) null else plugin.services.factionService.getFaction(lock.playerId)
+            if (lock.hasAccess(actor.id, ownerFaction)) {
                 return Decision(restrictHeldItem = restrictHeldItem)
             }
             return if (bypass || hasLockBypassPermission(actor)) {
@@ -94,7 +95,12 @@ class BlockInteractionPolicy(private val plugin: MedievalFactions) {
             }
         }
         val claimFaction = plugin.services.factionService.getFaction(claim.factionId) ?: return Decision(restrictHeldItem = restrictHeldItem)
-        if (embassyAccess != EmbassyAccessDecision.NONE || claims.isInteractionAllowed(actor.id, claim) ||
+        val ordinaryClaimAccess = embassyAccess == EmbassyAccessDecision.NONE && claims.isInteractionAllowed(actor.id, claim)
+        if (ordinaryClaimAccess) {
+            val lockedArea = plugin.services.lockedAreaService.getRefusingArea(actor, player, claim, MfBlockPosition.fromBukkitBlock(block))
+            if (lockedArea != null) return Decision(Denial.LOCKED_AREA, lockedArea.name)
+        }
+        if (embassyAccess != EmbassyAccessDecision.NONE || ordinaryClaimAccess ||
             claims.isOverridden(actor.id, block.world, block.x, block.y, block.z, overrideActionFor(block))
         ) {
             return Decision(restrictHeldItem = restrictHeldItem)

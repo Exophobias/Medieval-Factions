@@ -14,6 +14,8 @@ import com.dansplugins.factionsystem.claim.MfClaimService
 import com.dansplugins.factionsystem.claim.MfClaimedChunkRepository
 import com.dansplugins.factionsystem.claim.MfEmbassyRepository
 import com.dansplugins.factionsystem.claim.MfEmbassyService
+import com.dansplugins.factionsystem.claim.MfRegionClaimGuard
+import com.dansplugins.factionsystem.claim.worldguard.MfWorldGuardClaimGuard
 import com.dansplugins.factionsystem.command.accessors.MfAccessorsCommand
 import com.dansplugins.factionsystem.command.duel.MfDuelCommand
 import com.dansplugins.factionsystem.command.faction.MfFactionCommand
@@ -69,12 +71,14 @@ import com.dansplugins.factionsystem.listener.EntityDamageByEntityListener
 import com.dansplugins.factionsystem.listener.EntityDamageListener
 import com.dansplugins.factionsystem.listener.EntityExplodeListener
 import com.dansplugins.factionsystem.listener.EntityInteractionProtection
+import com.dansplugins.factionsystem.listener.EntityLockListener
 import com.dansplugins.factionsystem.listener.EntityPlaceListener
 import com.dansplugins.factionsystem.listener.GrowthBorderTrimmer
 import com.dansplugins.factionsystem.listener.HangingPlaceListener
 import com.dansplugins.factionsystem.listener.InventoryClickListener
 import com.dansplugins.factionsystem.listener.InventoryMoveItemListener
 import com.dansplugins.factionsystem.listener.LingeringPotionSplashListener
+import com.dansplugins.factionsystem.listener.MobGriefingListener
 import com.dansplugins.factionsystem.listener.PlayerBucketListener
 import com.dansplugins.factionsystem.listener.PlayerDeathListener
 import com.dansplugins.factionsystem.listener.PlayerInteractAtEntityListener
@@ -83,14 +87,20 @@ import com.dansplugins.factionsystem.listener.PlayerInteractListener
 import com.dansplugins.factionsystem.listener.PlayerJoinListener
 import com.dansplugins.factionsystem.listener.PlayerMoveListener
 import com.dansplugins.factionsystem.listener.PlayerQuitListener
+import com.dansplugins.factionsystem.listener.PlayerRespawnListener
 import com.dansplugins.factionsystem.listener.PlayerTeleportListener
+import com.dansplugins.factionsystem.listener.PortalCreateListener
 import com.dansplugins.factionsystem.listener.PotionSplashListener
 import com.dansplugins.factionsystem.listener.StructureGrowListener
 import com.dansplugins.factionsystem.listener.WorldActionProtection
+import com.dansplugins.factionsystem.lockedarea.JooqMfLockedAreaRepository
+import com.dansplugins.factionsystem.lockedarea.MfLockedAreaRepository
+import com.dansplugins.factionsystem.lockedarea.MfLockedAreaService
 import com.dansplugins.factionsystem.locks.JooqMfLockRepository
 import com.dansplugins.factionsystem.locks.MfLockRepository
 import com.dansplugins.factionsystem.locks.MfLockService
 import com.dansplugins.factionsystem.locks.MfRpkLockService
+import com.dansplugins.factionsystem.locks.MfRpkLockServiceSetup
 import com.dansplugins.factionsystem.map.dynmap.DynmapService
 import com.dansplugins.factionsystem.notification.MfNotificationService
 import com.dansplugins.factionsystem.notification.TerritoryBypassWarnings
@@ -103,19 +113,28 @@ import com.dansplugins.factionsystem.player.MfPlayer
 import com.dansplugins.factionsystem.player.MfPlayerId
 import com.dansplugins.factionsystem.player.MfPlayerRepository
 import com.dansplugins.factionsystem.player.MfPlayerService
+import com.dansplugins.factionsystem.player.MfPowerUpdateSettings
 import com.dansplugins.factionsystem.potion.MfPotionService
 import com.dansplugins.factionsystem.relationship.JooqMfFactionRelationshipRepository
 import com.dansplugins.factionsystem.relationship.MfFactionRelationshipRepository
 import com.dansplugins.factionsystem.relationship.MfFactionRelationshipService
 import com.dansplugins.factionsystem.safety.NomadAddonFence
 import com.dansplugins.factionsystem.safety.NomadAddonFenceListener
+import com.dansplugins.factionsystem.relationship.MfTruceService
+import com.dansplugins.factionsystem.relationship.rival.JooqMfFactionRivalRepository
+import com.dansplugins.factionsystem.relationship.rival.MfFactionRivalRepository
+import com.dansplugins.factionsystem.relationship.rival.MfFactionRivalService
+import com.dansplugins.factionsystem.scoreboard.MfPowerScoreboard
 import com.dansplugins.factionsystem.service.Services
+import com.dansplugins.factionsystem.slimefun.MfSlimefunProtectionModule
+import com.dansplugins.factionsystem.slimefun.MfSlimefunProtectionPolicy
 import com.dansplugins.factionsystem.teleport.MfTeleportService
 import com.dansplugins.factionsystem.trace.TraceClient
 import com.dansplugins.factionsystem.update.MfUpdateNotifier
 import com.dansplugins.factionsystem.warend.JooqWarEndOutboxRepository
 import com.dansplugins.factionsystem.warend.WarEndOutboxRepository
 import com.google.gson.Gson
+import com.rpkit.core.service.Service
 import com.zaxxer.hikari.HikariDataSource
 import dev.forkhandles.result4k.onFailure
 import net.md_5.bungee.api.ChatColor
@@ -143,6 +162,8 @@ import java.time.Instant
 import java.time.LocalTime
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.io.File
+import java.util.logging.Level
 import java.util.logging.Level.SEVERE
 import javax.sql.DataSource
 import kotlin.math.floor
@@ -203,6 +224,8 @@ class MedievalFactions : JavaPlugin() {
     val servicesOrNull: Services?
         get() = if (::services.isInitialized) services else null
 
+    lateinit var truceService: MfTruceService
+    private var powerScoreboard: MfPowerScoreboard? = null
     lateinit var language: Language
 
     /** Every consumer sees the one exact generation validated before startup. */
@@ -291,7 +314,7 @@ class MedievalFactions : JavaPlugin() {
         val factionService = MfFactionService(this, repositories.factionRepository)
         val lawService = MfLawService(repositories.lawRepository)
         val factionRelationshipService = MfFactionRelationshipService(this, repositories.factionRelationshipRepository)
-        val claimService = MfClaimService(this, repositories.claimedChunkRepository)
+        val claimService = MfClaimService(this, repositories.claimedChunkRepository, setupRegionClaimGuard())
         val embassyService = MfEmbassyService(this, repositories.embassyRepository)
         val lockService = MfLockService(this, repositories.lockRepository)
         val interactionService = MfInteractionService(repositories.interactionStatusRepository)
@@ -302,6 +325,8 @@ class MedievalFactions : JavaPlugin() {
         val potionService = MfPotionService(this)
         val teleportService = MfTeleportService(this)
         val approvalRequestService = MfApprovalRequestService()
+        val factionRivalService = MfFactionRivalService(this, repositories.factionRivalRepository)
+        val lockedAreaService = MfLockedAreaService(this, repositories.lockedAreaRepository)
 
         services = Services(
             playerService,
@@ -320,8 +345,11 @@ class MedievalFactions : JavaPlugin() {
             teleportService,
             mapService,
             approvalRequestService,
-            warEndOutboxRepository
+            warEndOutboxRepository,
+            factionRivalService,
+            lockedAreaService
         )
+        truceService = MfTruceService({ config.getLong("factions.truceDurationMinutes") }, File(dataFolder, "truces.yml"))
         setupRpkLockService()
 
         repositories.dslContext?.let { dsl ->
@@ -363,11 +391,8 @@ class MedievalFactions : JavaPlugin() {
         // The validated config generation contains the schema's explicit reporting choice.
         trace = TraceClient.builder(config.getString("usage-reporting.endpoint") ?: "https://trace.danielstephenson.dev", name)
             .key(config.getString("usage-reporting.key") ?: "")
-            .enabled(config.getBoolean("usage-reporting.enabled"))
-            .serverWideConfig(dataFolder.parentFile)
-            .logger(logger)
+            .enabled(config.getBoolean("usage-reporting.enabled", false))
             .build()
-        logUsageReportingState()
         trace.report("startup")
         // newer-release notice for operators: one async check; see update-check in config.yml
         MfUpdateNotifier(this).start()
@@ -458,6 +483,8 @@ class MedievalFactions : JavaPlugin() {
             MedievalFactionsPlaceholderExpansion(this).register()
         }
 
+        setupSlimefunProtection()
+
         if (config.getBoolean("dynmap.onlyRenderTerritoriesUponStartup")) {
             logger.info(language["DynmapOnlyRenderTerritoriesUponStartupEnabled"])
         }
@@ -496,6 +523,8 @@ class MedievalFactions : JavaPlugin() {
             EmbassyBoundaryListener(this),
             EmbassyWarListener(this),
             EntityExplodeListener(this),
+            MobGriefingListener(this),
+            EntityLockListener(this),
             EntityPlaceListener(worldActionProtection),
             HangingPlaceListener(worldActionProtection),
             InventoryClickListener(this),
@@ -510,7 +539,9 @@ class MedievalFactions : JavaPlugin() {
             PlayerJoinListener(this),
             playerMoveListener,
             PlayerQuitListener(this, entityInteractionProtection),
+            PlayerRespawnListener(this),
             PlayerTeleportListener(this),
+            PortalCreateListener(this),
             PotionSplashListener(this),
             StructureGrowListener(growthBorderTrimmer)
         ).forEach { server.pluginManager.registerEvents(it, this) }
@@ -555,6 +586,7 @@ class MedievalFactions : JavaPlugin() {
         registerCommand("gate", MfGateCommand(this))
         registerCommand("duel", MfDuelCommand(this))
 
+        val powerUpdateIntervalMinutes = MfPowerUpdateSettings.intervalMinutes(config)
         server.scheduler.scheduleSyncRepeatingTask(this, {
             val onlinePlayers = server.onlinePlayers
             val onlineMfPlayerIds = onlinePlayers.map(MfPlayerId.Companion::fromBukkitPlayer)
@@ -571,7 +603,7 @@ class MedievalFactions : JavaPlugin() {
                     )
                 }
             )
-        }, (15 - (LocalTime.now().minute % 15)) * 60 * 20L, 18000L)
+        }, (powerUpdateIntervalMinutes - (LocalTime.now().minute % powerUpdateIntervalMinutes)) * 60 * 20L, powerUpdateIntervalMinutes * 60 * 20L)
         server.scheduler.scheduleSyncRepeatingTask(this, {
             val gates = gateService.gates.filter { gateService.disruptionMetadata(it.id) == null }
             gates.filter(MfGate::shouldOpen).forEach(MfGate::open)
@@ -676,6 +708,8 @@ class MedievalFactions : JavaPlugin() {
                 }
             }, 5L, 20L)
         }
+
+        powerScoreboard = MfPowerScoreboard(this).also { it.start() }
 
         val dpcApiService = MfDpcApiService(this)
         val syncIntervalMinutes = config.getInt("dpc-api.sync-interval-minutes", 10).coerceAtLeast(1)
@@ -843,7 +877,9 @@ class MedievalFactions : JavaPlugin() {
         val gateCreationContextRepository: MfGateCreationContextRepository,
         val chatMessageRepository: MfChatChannelMessageRepository,
         val duelRepository: MfDuelRepository,
-        val duelInviteRepository: MfDuelInviteRepository
+        val duelInviteRepository: MfDuelInviteRepository,
+        val factionRivalRepository: MfFactionRivalRepository,
+        val lockedAreaRepository: MfLockedAreaRepository
     )
 
     private fun initializeDatabaseRepositories(gson: Gson): Repositories {
@@ -851,7 +887,8 @@ class MedievalFactions : JavaPlugin() {
             config.getString("database.url") ?: "",
             config.getString("database.username"),
             config.getString("database.password"),
-            logger
+            logger,
+            MfJdbc.loadHikariProperties(dataFolder, logger)
         )
         val oldClassLoader = Thread.currentThread().contextClassLoader
         Thread.currentThread().contextClassLoader = classLoader
@@ -891,7 +928,9 @@ class MedievalFactions : JavaPlugin() {
             gateCreationContextRepository = JooqMfGateCreationContextRepository(dsl),
             chatMessageRepository = JooqMfChatChannelMessageRepository(dsl),
             duelRepository = JooqMfDuelRepository(dsl),
-            duelInviteRepository = JooqMfDuelInviteRepository(dsl)
+            duelInviteRepository = JooqMfDuelInviteRepository(dsl),
+            factionRivalRepository = JooqMfFactionRivalRepository(dsl),
+            lockedAreaRepository = JooqMfLockedAreaRepository(dsl)
         )
     }
 
@@ -915,7 +954,9 @@ class MedievalFactions : JavaPlugin() {
             gateCreationContextRepository = com.dansplugins.factionsystem.storage.json.JsonMfGateCreationContextRepository(this, storageManager),
             chatMessageRepository = com.dansplugins.factionsystem.storage.json.JsonMfChatChannelMessageRepository(this, storageManager),
             duelRepository = com.dansplugins.factionsystem.storage.json.JsonMfDuelRepository(this, storageManager),
-            duelInviteRepository = com.dansplugins.factionsystem.storage.json.JsonMfDuelInviteRepository(this, storageManager)
+            duelInviteRepository = com.dansplugins.factionsystem.storage.json.JsonMfDuelInviteRepository(this, storageManager),
+            factionRivalRepository = com.dansplugins.factionsystem.storage.json.JsonMfFactionRivalRepository(this, storageManager),
+            lockedAreaRepository = com.dansplugins.factionsystem.storage.json.JsonMfLockedAreaRepository(storageManager)
         )
     }
 
@@ -966,6 +1007,17 @@ class MedievalFactions : JavaPlugin() {
         }
     }
 
+    // WorldGuard is a soft dependency: its classes are only loaded when the plugin is enabled (#1630)
+    private fun setupRegionClaimGuard(): MfRegionClaimGuard? {
+        if (server.pluginManager.getPlugin("WorldGuard")?.isEnabled == true) {
+            return MfWorldGuardClaimGuard(this)
+        }
+        if (config.getBoolean("worldGuard.blockClaimsInRegions")) {
+            logger.warning("worldGuard.blockClaimsInRegions is enabled, but WorldGuard is not installed, so claims are not checked against regions.")
+        }
+        return null
+    }
+
     private fun setupNotificationService(): MfNotificationService = when {
         server.pluginManager.getPlugin("Mailboxes") != null -> MailboxesNotificationService(this)
         server.pluginManager.getPlugin("rpk-notification-lib-bukkit") != null -> RpkNotificationService(this)
@@ -974,6 +1026,7 @@ class MedievalFactions : JavaPlugin() {
 
     override fun onDisable() {
         com.dansplugins.factionsystem.welcome.WelcomeFeatureIntegration.close(this, welcomeFeature)
+        powerScoreboard?.stop()
         apiServer?.stop()
         apiServer = null
         servicesOrNull?.claimService?.wildernessReservations?.close()
@@ -989,22 +1042,6 @@ class MedievalFactions : JavaPlugin() {
         }
         if (nomadAddonFence.markerPresent()) {
             shutdownForNomad("MedievalFactions disabled while the Nomad addon guard is armed")
-        }
-    }
-
-    // Said on every startup so an operator can see reporting is on, and why it is off,
-    // from the console alone. The wording is shared by every plugin that reports to trace.
-    private fun logUsageReportingState() {
-        if (trace.isEnabled) {
-            val endpoint = config.getString("usage-reporting.endpoint") ?: "https://trace.danielstephenson.dev"
-            logger.info(
-                "Usage reporting is on: $name sends its name, version and command names to $endpoint" +
-                    ", plus a random server ID (server-id in plugins/trace/config.yml) - nothing about players. Turn it off with usage-reporting.enabled: false" +
-                    " in this plugin's config.yml, or for every plugin with enabled: false in" +
-                    " plugins/trace/config.yml. Details: https://danielstephenson.dev/usage-reporting"
-            )
-        } else {
-            logger.info("Usage reporting is off (${trace.disabledReason()}).")
         }
     }
 
@@ -1026,9 +1063,32 @@ class MedievalFactions : JavaPlugin() {
         command.tabCompleter = executor
     }
 
+    // Slimefun is a soft dependency: its classes are only loaded when it is enabled and the option is on (#1750)
+    private fun setupSlimefunProtection() {
+        if (!config.getBoolean("slimefun.protection.enabled")) return
+        if (server.pluginManager.getPlugin("Slimefun")?.isEnabled != true) {
+            logger.warning("slimefun.protection.enabled is on, but Slimefun is not installed, so no Slimefun protection module was registered.")
+            return
+        }
+        try {
+            MfSlimefunProtectionModule.register(this, server.pluginManager, MfSlimefunProtectionPolicy(this))
+            logger.info("Registered the Medieval Factions protection module with Slimefun.")
+        } catch (e: LinkageError) {
+            logger.log(Level.WARNING, "This Slimefun version's protection API is not supported, so Slimefun blocks are not protected by Medieval Factions.", e)
+        }
+    }
+
     private fun setupRpkLockService() {
         if (server.pluginManager.getPlugin("rpk-lock-lib-bukkit") != null) {
-            MfRpkLockService(this)
+            MfRpkLockServiceSetup.setUp(
+                Service::class.java,
+                MedievalFactions::class.java,
+                onIncompatible = { error ->
+                    logger.warning(language["RpkLockServiceIncompatible"] + (error?.let { " ($it)" } ?: ""))
+                }
+            ) {
+                MfRpkLockService(this)
+            }
         }
     }
 }

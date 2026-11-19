@@ -1,5 +1,5 @@
 # Independent operator-configuration schema. Do not change this to the plugin/JAR version.
-config-version: 7
+config-version: 8
 version: @version@
 language: en-US
 storage:
@@ -14,9 +14,13 @@ database:
 players:
   initialPower: 5
   maxPower: 20
+  # leaderMaxPower: 30 # Separate maximum power for faction leaders (members with the Owner role). Unset: leaders use maxPower.
   minPower: -5
   hoursToReachMaxPower: 12
   hoursToReachMinPower: 72
+  powerUpdateIntervalMinutes: 15 # Minutes between scheduled power updates. Gain and decay still follow hoursToReachMaxPower/hoursToReachMinPower.
+  disablePowerGainOverTime: false # When true, online players no longer gain power on each power update.
+  disablePowerDecayOverTime: false # When true, offline players no longer lose power on each power update.
   powerLostOnDeath: 1
   powerGainedOnKill: 1
 wilderness:
@@ -75,6 +79,8 @@ factions:
   wartimeInteractableBlocks: [] # List of block types that become interactable in enemy faction territory during war. Example: ["OAK_DOOR", "IRON_DOOR", "OAK_FENCE_GATE", "STONE_BUTTON"]
   maxNameLength: 20
   zeroPowerFactionsGetDisbanded: false
+  leaderZeroPowerDisbandsFaction: false # When true, a faction is disbanded when a member with its Owner role is brought to 0 power by a death. Offline power decay never triggers it.
+  minimumRivalryHours: 0 # How long a rivalry named with /f rival must last before /f unrival can end it. 0 means it can be ended at any time.
   vassalPowerContributionMultiplier: 0.75
   nonMembersCanInteractWithDoors: false
   maxClaimRadius: 3
@@ -105,8 +111,16 @@ factions:
     step: 32
     increment: 0.25
 
+  allowHopperTransfersBetweenSameOwnerLocks: false # When true, hoppers may move items between two locked blocks that are locked by the same player (e.g. a player's locked hopper pulling from their own locked chest). Transfers involving an unlocked block, or locks of different players, stay blocked.
+  allowBuildingEverywhere: false # When true, anyone can place and break blocks in any faction's territory and in the wilderness. Gates and locked blocks stay protected.
+  preventPortalGenerationInClaims: false # When true, the exit portal of a nether portal trip is not generated in a faction's territory unless the traveller could build there.
+  claimPowerCost: 1.0 # Power each claimed chunk counts against the faction's power when limitLand is true.
+  claimPowerCostByWorld: {} # Per-world overrides of claimPowerCost, by world name. Example: {world_nether: 4.0}
   contiguousClaims: false
   blockedClaimWorlds: [] # List of world names where claiming is not allowed. Example: ["world_nether", "world_the_end"]
+  blockedClaimChunks: [] # Chunks that can never be claimed, as "world:x:z" or an inclusive rectangle "world:x1:z1:x2:z2" in chunk coordinates. Example: ["world:-2:-2:1:1"]
+  maxClaimDistance: -1 # Maximum distance, in chunks, a new claim may be from the faction's nearest existing claim in the same world. -1 disables the limit.
+  preventConqueringSurroundedChunks: false # When true, an enemy chunk surrounded on all four sides by its owner's claims cannot be conquered until a neighbouring chunk is taken.
   actionBarTerritoryIndicator: true
   titleTerritoryIndicator: true
   titleTerritoryFadeInLength: 5  # "Length" is measured in ticks (20 ticks = 1 second).
@@ -114,11 +128,13 @@ factions:
   titleTerritoryFadeOutLength: 5
   allowNeutrality: false
   warDeclarationRequiresApproval: false
+  truceDurationMinutes: 0  # After two factions make peace, neither can declare war on the other for this many minutes. 0 turns truces off.
   allyDeclarationRequiresApproval: false
   vassalizeDeclarationRequiresApproval: false
   factionlessFactionName: Factionless
   factionHomeTeleportDelay: 5
   factionHomeCooldownMinutes: 30 # Per-player cooldown after a successful /f home teleport. 0 disables it.
+  respawnAtFactionHome: false # When true, players without a bed or respawn anchor respawn at their faction home, if it is set.
   maxMembers: -1
   claimFillMaxChunks: 100
   claimFillMaxDepth: 50
@@ -142,8 +158,14 @@ factions:
       # Accepts 0..4096; 0 disables new embassy offers for that faction.
       maxEmbassyChunks: 4
       coatofarms: '' # The arms a new faction starts with, as the code the heraldry plugin issues. Empty means no arms. MedievalFactions stores this and reads nothing from it.
+      allowMobGriefing: true
+  forcedFlags: [] # Flags that always use the value under defaults.flags for every faction and cannot be changed with /faction flag set. Example: ["allowFriendlyFire", "neutral"]. 'color' cannot be forced.
+powerScoreboard:
+  enabled: false  # Show each player's power and their faction's power and max power on a sidebar scoreboard. Players whose scoreboard another plugin has set are left alone.
+  updateIntervalSeconds: 5
 chat:
   enableDefaultChatFormatting: true
+  prefixWorlds: [] # When not empty, only players in these worlds see the faction prefix in public chat; players elsewhere see the message without it. Example: ["Factions"]
   faction:
     format: '&7[faction] [${factionColor}${faction}&7] [${role}] &f${displayName}: ${message}'
   vassals:
@@ -172,6 +194,17 @@ dynmap:
   fillClaims: true
   # fillOpacity: 0.0-1.0, controls how transparent the territory fill is (0.0 = invisible, 1.0 = solid)
   fillOpacity: 0.35
+slimefun:
+  protection:
+    # Stop non-members from using or breaking Slimefun blocks in claimed land, following the same rules as ordinary blocks. Needs Slimefun installed. Takes effect on restart.
+    enabled: false
+worldGuard:
+  # Refuse new claims in chunks that overlap a WorldGuard region. Needs WorldGuard installed. Existing claims are not changed.
+  blockClaimsInRegions: false
+  # Region IDs that never block claims. Example: ["market", "farmland"]
+  exemptRegions: []
+  # A region setting any of these flags never blocks claims. A state flag counts only when set to allow. Example: ["build"]
+  exemptFlags: []
 gates:
   minHeight: 3
   maxBlocks: 64
@@ -341,12 +374,7 @@ dpc-api:
 # happens off the main thread, never blocks a tick, and is dropped silently
 # if the server cannot be reached. Patriam leaves this disabled by default.
 #
-# Other ways to turn it off, which win over the setting below:
-#   - for every plugin on this server that reports to trace: enabled: false in
-#     plugins/trace/config.yml (created only when an enabled reporting client starts)
-#   - environment variable TRACE_USAGE_REPORTING=off or DO_NOT_TRACK=1
-# The plugin says on every startup whether reporting is on. Details:
-# https://danielstephenson.dev/usage-reporting
+# Patriam retains trace 0.2 without a shared configuration file or installation ID.
 usage-reporting:
   enabled: false
   endpoint: https://trace.danielstephenson.dev

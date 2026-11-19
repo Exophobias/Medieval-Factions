@@ -1,6 +1,7 @@
 package com.dansplugins.factionsystem.lang
 
 import com.dansplugins.factionsystem.MedievalFactions
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -52,6 +53,48 @@ class LanguageTest {
         val language = Language(plugin, "en-US")
 
         assertEquals("Operator-edited usage", language["CommandFactionCreateUsage"])
+    }
+
+    @Test
+    fun `packaged language files are byte-identical to their sources`() {
+        // processResources output is what the jar ships; a resource filter once re-encoded the ISO-8859-1 files
+        val sourceDir = File("src/main/resources/lang")
+        val names = sourceDir.listFiles()!!.filter { it.extension == "properties" }
+        org.junit.jupiter.api.Assertions.assertTrue(names.any { it.name == "lang.properties" })
+        for (file in names) {
+            val packaged = javaClass.classLoader.getResourceAsStream("lang/${file.name}")!!.use { it.readBytes() }
+            assertArrayEquals(file.readBytes(), packaged, "${file.name} was altered while packaging")
+        }
+    }
+
+    @Test
+    fun `a locale without a bundled translation uses the base language`() {
+        writeOnDiskFile("lang_de_DE.properties", "CommandFactionCreateUsage=Verwendung\n")
+
+        val language = Language(plugin, "de-DE")
+
+        assertEquals("Next page >", language["NextPage"])
+    }
+
+    @Test
+    fun `an on-disk value damaged by the old packaging bug gives way to the bundled one`() {
+        val languageFolder = File(tempDir.toFile(), "lang")
+        languageFolder.mkdirs()
+        // What earlier builds copied to servers: UTF-8 bytes with U+FFFD where the umlaut was
+        File(languageFolder, "lang_de_DE.properties").writeText("NextPage=N�chste Seite >\n", Charsets.UTF_8)
+
+        val language = Language(plugin, "de-DE")
+
+        assertEquals("Next page >", language["NextPage"])
+    }
+
+    @Test
+    fun `an intact operator-edited on-disk value still wins`() {
+        writeOnDiskFile("lang_de_DE.properties", "NextPage=Weiter ä >\n")
+
+        val language = Language(plugin, "de-DE")
+
+        assertEquals("Weiter ä >", language["NextPage"])
     }
 
     @Test

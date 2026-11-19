@@ -9,15 +9,21 @@ import org.bukkit.ChatColor.GREEN
 import org.bukkit.ChatColor.RED
 import org.bukkit.OfflinePlayer
 import org.bukkit.command.CommandSender
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
 import java.util.logging.Level
 
 private data class PowerPlayerKey(val plugin: MedievalFactions, val playerId: MfPlayerId)
 private data class PowerPlayerChange(
     val sender: CommandSender,
     val fallbackPlayer: MfPlayer,
+    val fixedPolicy: FixedPowerPolicy,
     val edit: (MfPlayer) -> MfPlayer,
     val success: (MfPlayer) -> String
 )
+internal enum class FixedPowerPolicy { ALLOW, REQUIRE_FIXED, REQUIRE_VARIABLE }
+private class FixedPowerEditRefused(val fixed: Double?) : RuntimeException()
+
 private val powerEditLock = Any()
 private val powerEditQueues = mutableMapOf<PowerPlayerKey, ArrayDeque<PowerPlayerChange>>()
 
@@ -33,6 +39,7 @@ internal fun MedievalFactions.knownPowerPlayer(sender: CommandSender, name: Stri
 internal fun MedievalFactions.editPowerPlayer(
     sender: CommandSender,
     target: OfflinePlayer,
+    fixedPolicy: FixedPowerPolicy = FixedPowerPolicy.ALLOW,
     edit: (MfPlayer) -> MfPlayer,
     success: (MfPlayer) -> String
 ) {
@@ -42,7 +49,7 @@ internal fun MedievalFactions.editPowerPlayer(
     val key = PowerPlayerKey(this, fallbackPlayer.id)
     val startWorker = synchronized(powerEditLock) {
         val start = key !in powerEditQueues
-        powerEditQueues.getOrPut(key) { ArrayDeque() }.addLast(PowerPlayerChange(sender, fallbackPlayer, edit, success))
+        powerEditQueues.getOrPut(key) { ArrayDeque() }.addLast(PowerPlayerChange(sender, fallbackPlayer, fixedPolicy, edit, success))
         start
     }
     if (startWorker) {
@@ -64,7 +71,15 @@ private fun MedievalFactions.drainPowerEdits(key: PowerPlayerKey) {
         try {
             val playerService = services.playerService
             val player = playerService.getPlayer(key.playerId) ?: change.fallbackPlayer
-            when (val result = playerService.save(change.edit(player))) {
+            val result = playerService.update(player) { current ->
+                when (change.fixedPolicy) {
+                    FixedPowerPolicy.REQUIRE_VARIABLE -> current.fixedPower?.let { throw FixedPowerEditRefused(it) }
+                    FixedPowerPolicy.REQUIRE_FIXED -> if (!current.isPowerFixed) throw FixedPowerEditRefused(null)
+                    FixedPowerPolicy.ALLOW -> Unit
+                }
+                change.edit(current)
+            }
+            when (result) {
                 is Success -> server.scheduler.runTask(
                     this,
                     Runnable {
@@ -76,6 +91,17 @@ private fun MedievalFactions.drainPowerEdits(key: PowerPlayerKey) {
                     sendPowerSaveFailure(change.sender)
                 }
             }
+        } catch (refused: FixedPowerEditRefused) {
+            server.scheduler.runTask(this, Runnable {
+                val name = change.fallbackPlayer.name ?: language["UnknownPlayer"]
+                val message = if (refused.fixed == null) {
+                    language["CommandPowerClearFixedNotFixed", name]
+                } else {
+                    val amount = DecimalFormat("0.##", DecimalFormatSymbols.getInstance(language.locale)).format(refused.fixed)
+                    language["CommandPowerSetTargetPowerFixed", name, amount]
+                }
+                change.sender.sendMessage("$RED$message")
+            })
         } catch (exception: Exception) {
             // A failed write must not strand subsequent edits in this player's queue.
             logger.log(Level.SEVERE, "Failed to edit power for ${key.playerId.value}", exception)

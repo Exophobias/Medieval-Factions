@@ -89,6 +89,7 @@ class MfClaimServiceTest {
         vetoUnclaimAll = false
         plugin = mock(MedievalFactions::class.java)
         `when`(plugin.logger).thenReturn(mock(Logger::class.java))
+        `when`(plugin.config).thenReturn(org.bukkit.configuration.file.YamlConfiguration())
 
         val server = mock(Server::class.java)
         `when`(plugin.server).thenReturn(server)

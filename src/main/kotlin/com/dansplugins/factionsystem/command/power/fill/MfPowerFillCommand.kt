@@ -1,6 +1,7 @@
 package com.dansplugins.factionsystem.command.power.fill
 
 import com.dansplugins.factionsystem.MedievalFactions
+import com.dansplugins.factionsystem.command.power.FixedPowerPolicy
 import com.dansplugins.factionsystem.command.power.editPowerPlayer
 import com.dansplugins.factionsystem.command.power.knownPowerPlayer
 import com.dansplugins.factionsystem.command.power.powerPlayerSuggestions
@@ -28,6 +29,7 @@ class MfPowerFillCommand(private val plugin: MedievalFactions) : CommandExecutor
         plugin.editPowerPlayer(
             sender,
             target,
+            fixedPolicy = FixedPowerPolicy.REQUIRE_VARIABLE,
             edit = {
                 val maximum = it.effectiveMaxPower(plugin)
                 it.copy(power = maximum, powerAtLogout = maximum)

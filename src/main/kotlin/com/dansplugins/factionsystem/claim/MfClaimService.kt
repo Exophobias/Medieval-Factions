@@ -23,6 +23,7 @@ import com.dansplugins.factionsystem.relationship.MfFactionRelationshipType
 import com.dansplugins.factionsystem.siege.commitSiegeRepository
 import com.dansplugins.factionsystem.siege.fenceSiegeMutation
 import dev.forkhandles.result4k.Failure
+import com.dansplugins.factionsystem.utils.MfMaterialList
 import dev.forkhandles.result4k.mapFailure
 import dev.forkhandles.result4k.resultFrom
 import net.md_5.bungee.api.ChatColor
@@ -36,8 +37,13 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+import kotlin.math.floor
 
-class MfClaimService(private val plugin: MedievalFactions, private val repository: MfClaimedChunkRepository) {
+class MfClaimService @JvmOverloads constructor(
+    private val plugin: MedievalFactions,
+    private val repository: MfClaimedChunkRepository,
+    private val regionClaimGuard: MfRegionClaimGuard? = null
+) {
 
     /** Serialises each repository mutation with publication to the in-memory claim indexes. */
     private val mutationLock = ReentrantLock(true)
@@ -82,6 +88,133 @@ class MfClaimService(private val plugin: MedievalFactions, private val repositor
 
     fun isClaimingBlockedInWorld(world: World): Boolean {
         return isClaimingBlockedInWorld(world.name)
+    }
+
+    /**
+     * Whether a new claim on this chunk is refused because the chunk overlaps a WorldGuard region (#1630).
+     * Always false unless `worldGuard.blockClaimsInRegions` is true and WorldGuard is installed.
+     * Only the player-facing claim paths consult this; existing claims and data migration are unaffected.
+     */
+    fun isClaimBlockedByWorldGuard(chunk: MfChunkPosition): Boolean {
+        if (!plugin.config.getBoolean("worldGuard.blockClaimsInRegions")) return false
+        return regionClaimGuard?.overlapsProtectedRegion(chunk) == true
+    }
+
+    /**
+     * Checks whether a chunk is listed in `factions.blockedClaimChunks`, which holds entries of the form
+     * `world:x:z` (one chunk) or `world:x1:z1:x2:z2` (an inclusive rectangle of chunks). Coordinates are chunk
+     * coordinates, not block coordinates. Entries that cannot be parsed are ignored.
+     */
+    fun isChunkClaimBlocked(worldName: String, x: Int, z: Int): Boolean {
+        return plugin.config.getStringList("factions.blockedClaimChunks").any { entry ->
+            val parts = entry.trim().split(":")
+            if (parts.size != 3 && parts.size != 5) return@any false
+            if (parts[0] != worldName) return@any false
+            val coordinates = parts.drop(1).map { it.trim().toIntOrNull() ?: return@any false }
+            if (coordinates.size == 2) {
+                coordinates[0] == x && coordinates[1] == z
+            } else {
+                x in minOf(coordinates[0], coordinates[2])..maxOf(coordinates[0], coordinates[2]) &&
+                    z in minOf(coordinates[1], coordinates[3])..maxOf(coordinates[1], coordinates[3])
+            }
+        }
+    }
+
+    fun isChunkClaimBlocked(chunk: MfChunkPosition): Boolean {
+        val worldName = plugin.server.getWorld(chunk.worldId)?.name ?: return false
+        return isChunkClaimBlocked(worldName, chunk.x, chunk.z)
+    }
+
+    /**
+     * Checks whether a claim of the given chunks would be further than `factions.maxClaimDistance` chunks from
+     * every claim the faction already holds in the same world. A negative value (the default) disables the check,
+     * and so does the faction having no claims in that world yet. The claim passes if any one of the chunks is
+     * close enough, so a radius claim is judged by its nearest chunk.
+     */
+    fun exceedsMaxClaimDistance(factionId: MfFactionId, vararg chunks: MfChunkPosition): Boolean {
+        val maxDistance = plugin.config.getInt("factions.maxClaimDistance", -1)
+        if (maxDistance < 0 || chunks.isEmpty()) return false
+        val factionClaims = getClaims(factionId)
+        val maxDistanceSquared = maxDistance.toLong() * maxDistance
+        return chunks.groupBy { it.worldId }.none { (worldId, worldChunks) ->
+            val worldClaims = factionClaims.filter { it.worldId == worldId }
+            if (worldClaims.isEmpty()) return@none true
+            worldChunks.any { chunk ->
+                worldClaims.any { claim ->
+                    val dx = (claim.x - chunk.x).toLong()
+                    val dz = (claim.z - chunk.z).toLong()
+                    dx * dx + dz * dz <= maxDistanceSquared
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks whether a chunk held by a faction is surrounded on all four sides by that same faction's claims. When
+     * `factions.preventConqueringSurroundedChunks` is enabled, such a chunk cannot be conquered until one of its
+     * neighbours has been taken, so a war has to work inwards from the border.
+     */
+    fun isConquestBlockedBySurroundingClaims(chunk: MfChunkPosition, defendingFactionId: MfFactionId): Boolean {
+        if (!plugin.config.getBoolean("factions.preventConqueringSurroundedChunks")) return false
+        return getClaim(chunk.worldId, chunk.x - 1, chunk.z)?.factionId == defendingFactionId &&
+            getClaim(chunk.worldId, chunk.x + 1, chunk.z)?.factionId == defendingFactionId &&
+            getClaim(chunk.worldId, chunk.x, chunk.z - 1)?.factionId == defendingFactionId &&
+            getClaim(chunk.worldId, chunk.x, chunk.z + 1)?.factionId == defendingFactionId
+    }
+
+    /**
+     * The power one claimed chunk in the named world counts against a faction's power when `factions.limitLand` is
+     * on: the world's entry in `factions.claimPowerCostByWorld` if it has one, otherwise `factions.claimPowerCost`.
+     * Both default to 1, which is one power per chunk, as before these options existed. Negative values count as 0.
+     */
+    fun getClaimPowerCost(worldName: String?): Double {
+        val defaultCost = plugin.config.getDouble("factions.claimPowerCost", 1.0)
+        val worldCosts = plugin.config.getConfigurationSection("factions.claimPowerCostByWorld")?.getValues(false)
+        val worldCost = worldName?.let { worldCosts?.get(it) as? Number }?.toDouble()
+        return (worldCost ?: defaultCost).coerceAtLeast(0.0)
+    }
+
+    fun getClaimPowerCost(worldId: UUID): Double = getClaimPowerCost(plugin.server.getWorld(worldId)?.name)
+
+    /** The total power the given chunks would count against a faction's power. */
+    fun getClaimPowerCost(chunks: Collection<MfChunkPosition>): Double =
+        chunks.groupingBy { it.worldId }.eachCount().entries.sumOf { (worldId, count) -> getClaimPowerCost(worldId) * count }
+
+    /** The exact demesne allowance, including a partially affordable next chunk. */
+    fun getClaimAllowance(power: Double): Double {
+        val settings = MfDemesne.Settings.from(plugin.config)
+        if (settings.flat) return power.coerceAtLeast(0.0)
+        val complete = MfDemesne.maxChunks(power, settings)
+        val used = MfDemesne.powerFor(complete, settings)
+        val nextCost = MfDemesne.powerFor(complete + 1, settings) - used
+        return complete + ((power - used).coerceAtLeast(0.0) / nextCost)
+    }
+
+    /** All claim gates share the same curve and per-world cost calculation. */
+    fun canAllocateClaims(factionId: MfFactionId, power: Double, chunks: Collection<MfChunkPosition>): Boolean =
+        getClaimPowerUsed(factionId) + getClaimPowerCost(chunks) <= getClaimAllowance(power)
+
+    /** Whether an enemy's existing land exceeds its current curved, weighted allowance. */
+    fun isOverClaimAllowance(factionId: MfFactionId, power: Double): Boolean =
+        getClaimPowerUsed(factionId) > getClaimAllowance(power)
+
+    /** Display the total number of chunks affordable when further claims use this world's cost. */
+    fun getClaimLimit(factionId: MfFactionId, power: Double, worldId: UUID?): Double {
+        val allowance = getClaimAllowance(power)
+        val cost = if (worldId == null) getClaimPowerCost(null as String?) else getClaimPowerCost(worldId)
+        if (cost <= 0.0) return Double.POSITIVE_INFINITY
+        return getClaimCount(factionId) + floor((allowance - getClaimPowerUsed(factionId)) / cost)
+    }
+
+    /** Keep the common, default-cost movement/claim check O(1) through the maintained index. */
+    fun getClaimPowerUsed(factionId: MfFactionId): Double {
+        if (getClaimPowerCost(null as String?) == 1.0 &&
+            plugin.config.getConfigurationSection("factions.claimPowerCostByWorld")?.getValues(false)
+                .orEmpty().values.all { (it as? Number)?.toDouble() == 1.0 }) {
+            return getClaimCount(factionId).toDouble()
+        }
+        return getClaims(factionId).groupingBy { it.worldId }.eachCount().entries
+            .sumOf { (worldId, count) -> getClaimPowerCost(worldId) * count }
     }
 
     @JvmName("getClaimsByFactionId")
@@ -219,8 +352,8 @@ class MfClaimService(private val plugin: MedievalFactions, private val repositor
         isWartimeBlockActionAllowed(playerId, claim, material, "factions.wartimeInteractableBlocks")
 
     private fun isWartimeBlockActionAllowed(playerId: MfPlayerId, claim: MfClaimedChunk, material: Material, configKey: String): Boolean {
-        val blocks = plugin.config.getStringList(configKey).mapTo(HashSet()) { it.uppercase() }
-        if (material.name !in blocks) return false
+        val blocks = MfMaterialList(plugin.config.getStringList(configKey))
+        if (material !in blocks) return false
         val factionService = plugin.services.factionService
         val playerFaction = factionService.getFaction(playerId) ?: return false
         val relationshipService = plugin.services.factionRelationshipService
@@ -305,6 +438,10 @@ class MfClaimService(private val plugin: MedievalFactions, private val repositor
                 val world = plugin.server.getWorld(claim.worldId)
                 if (world != null && isClaimingBlockedInWorld(world)) {
                     throw WorldClaimBlockedException("Claims are not allowed in this world")
+                }
+                val position = MfChunkPosition(claim.worldId, claim.x, claim.z)
+                if (isChunkClaimBlocked(position) || isClaimBlockedByWorldGuard(position)) {
+                    throw WorldClaimBlockedException("Claims are not allowed at this location")
                 }
             }
             val factionService = plugin.services.factionService

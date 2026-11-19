@@ -136,6 +136,11 @@ class MfFlags(
                 }
                 return@string MfFlagValidationSuccess
             }
+        ),
+        MfFlag.boolean(
+            plugin,
+            "allowMobGriefing",
+            plugin.config.getBoolean("factions.defaults.flags.allowMobGriefing", true)
         )
     )
 ) : MutableList<MfFlag<out Any>> by flags {
@@ -155,6 +160,20 @@ class MfFlags(
 
     /** See the registration comment above: MF never reads this, the heraldry plugin does. */
     val coatOfArms = get<String>("coatofarms")!!
+    val allowMobGriefing = get<Boolean>("allowMobGriefing")!!
+
+    /**
+     * Names (lower case) of the flags listed in `factions.forcedFlags`. A forced flag always reads
+     * as its configured default for every faction, and `/faction flag set` refuses to change it.
+     * The value a faction stored is left untouched, so removing a flag from the list restores it.
+     */
+    private val forcedFlagNames: Set<String> by lazy {
+        plugin.config.getStringList("factions.forcedFlags").map { it.lowercase() }.toSet()
+    }
+
+    fun isForced(flag: MfFlag<*>): Boolean =
+        // color's default is usually 'random', a new value on every read, so it cannot be forced.
+        flag.name.lowercase() in forcedFlagNames && flag != color
 
     fun defaults() = MfFlagValues(plugin, flags.associate { it.name to it.defaultValue })
 

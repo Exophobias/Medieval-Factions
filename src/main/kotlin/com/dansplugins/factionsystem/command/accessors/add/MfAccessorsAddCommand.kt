@@ -2,8 +2,10 @@ package com.dansplugins.factionsystem.command.accessors.add
 
 import com.dansplugins.factionsystem.MedievalFactions
 import com.dansplugins.factionsystem.area.MfBlockPosition
+import com.dansplugins.factionsystem.command.accessors.MfEntityAccessors
 import com.dansplugins.factionsystem.interaction.MfInteractionStatus.ADDING_ACCESSOR
 import com.dansplugins.factionsystem.player.MfPlayer
+import com.dansplugins.factionsystem.player.MfPlayerId
 import dev.forkhandles.result4k.onFailure
 import org.bukkit.ChatColor.GREEN
 import org.bukkit.ChatColor.RED
@@ -22,9 +24,12 @@ import org.bukkit.conversations.ConversationFactory
 import org.bukkit.conversations.Prompt
 import org.bukkit.conversations.ValidatingPrompt
 import org.bukkit.entity.Player
+import java.util.UUID
 import java.util.logging.Level.SEVERE
 
 class MfAccessorsAddCommand(private val plugin: MedievalFactions) : CommandExecutor, TabCompleter {
+
+    private val entityAccessors = MfEntityAccessors(plugin)
 
     private val conversationFactory = ConversationFactory(plugin)
         .withModality(true)
@@ -56,6 +61,11 @@ class MfAccessorsAddCommand(private val plugin: MedievalFactions) : CommandExecu
         override fun acceptValidatedInput(context: ConversationContext, input: String): Prompt? {
             val sender = context.forWhom as Player
             val player = plugin.server.getOfflinePlayer(input)
+            val entityId = context.getSessionData("entity") as? String
+            if (entityId != null) {
+                entityAccessors.add(sender, UUID.fromString(entityId), player)
+                return END_OF_CONVERSATION
+            }
             val block = sender.world.getBlockAt(
                 context.getSessionData("x") as Int,
                 context.getSessionData("y") as Int,
@@ -88,6 +98,22 @@ class MfAccessorsAddCommand(private val plugin: MedievalFactions) : CommandExecu
         }
         if (sender !is Player) {
             sender.sendMessage("$RED${plugin.language["CommandAccessorsAddNotAPlayer"]}")
+            return true
+        }
+        if (args.firstOrNull()?.lowercase() == "entity") {
+            val entityId = entityAccessors.parseEntityId(sender, args.drop(1), "CommandAccessorsAddUsage") ?: return true
+            if (args.size < 3) {
+                val conversation = conversationFactory.buildConversation(sender)
+                conversation.context.setSessionData("entity", entityId.toString())
+                conversation.begin()
+                return true
+            }
+            val player = plugin.server.getOfflinePlayer(args[2])
+            if (!player.isOnline && !player.hasPlayedBefore()) {
+                sender.sendMessage("$RED${plugin.language["CommandAccessorsAddInvalidPlayer"]}")
+                return true
+            }
+            entityAccessors.add(sender, entityId, player)
             return true
         }
         if (args.size < 3) {
@@ -124,8 +150,9 @@ class MfAccessorsAddCommand(private val plugin: MedievalFactions) : CommandExecu
             conversation.begin()
             return true
         }
-        val player = plugin.server.getOfflinePlayer(args[3])
-        if (!player.isOnline && !player.hasPlayedBefore()) {
+        val isRole = args.size >= 5 && args[3].lowercase() in roleAliases
+        val player = if (isRole) null else plugin.server.getOfflinePlayer(args[3])
+        if (player != null && !player.isOnline && !player.hasPlayedBefore()) {
             sender.sendMessage("$RED${plugin.language["CommandAccessorsAddInvalidPlayer"]}")
             return true
         }
@@ -145,8 +172,67 @@ class MfAccessorsAddCommand(private val plugin: MedievalFactions) : CommandExecu
         } else {
             listOf(block)
         }
-        addAccessor(sender, blocks, player)
+        if (player == null) {
+            addRoleAccessor(sender, blocks, args.drop(4).joinToString(" "))
+        } else {
+            addAccessor(sender, blocks, player)
+        }
         return true
+    }
+
+    private val roleAliases = listOf(plugin.language["CmdAccessorsRole"].lowercase(), "role")
+
+    /**
+     * Gives every member of the lock owner's faction who holds [roleName] access to the block (#1569).
+     * Only roles of the lock owner's own faction can be added, and the same players who may add a
+     * player accessor (the owner and the players on the access list) may add a role.
+     */
+    private fun addRoleAccessor(sender: Player, blocks: List<Block>, roleName: String) {
+        plugin.server.scheduler.runTaskAsynchronously(
+            plugin,
+            Runnable {
+                val playerService = plugin.services.playerService
+                val mfPlayer = playerService.getPlayer(sender)
+                    ?: playerService.save(MfPlayer(plugin, sender)).onFailure {
+                        sender.sendMessage("$RED${plugin.language["CommandAccessorsAddFailedToSavePlayer"]}")
+                        plugin.logger.log(SEVERE, "Failed to save player: ${it.reason.message}", it.reason.cause)
+                        return@Runnable
+                    }
+                val lockService = plugin.services.lockService
+                val lockedBlock = blocks.firstNotNullOfOrNull { lockService.getLockedBlock(MfBlockPosition.fromBukkitBlock(it)) }
+                if (lockedBlock == null) {
+                    sender.sendMessage("$RED${plugin.language["CommandAccessorsAddBlockNotLocked"]}")
+                    return@Runnable
+                }
+                if (lockedBlock.playerId.value != mfPlayer.id.value && lockedBlock.accessors.none { it.value == mfPlayer.id.value }) {
+                    sender.sendMessage("$RED${plugin.language["CommandAccessorsAddMustHaveAccess"]}")
+                    return@Runnable
+                }
+                val ownerFaction = plugin.services.factionService.getFaction(lockedBlock.playerId)
+                if (ownerFaction == null) {
+                    sender.sendMessage("$RED${plugin.language["CommandAccessorsAddRoleOwnerNotInFaction"]}")
+                    return@Runnable
+                }
+                val role = ownerFaction.getRole(roleName)
+                if (role == null) {
+                    sender.sendMessage("$RED${plugin.language["CommandAccessorsAddRoleInvalidRole", ownerFaction.name]}")
+                    return@Runnable
+                }
+                val accessorRoleIds = (lockedBlock.accessorRoleIds + role.id).distinctBy { it.value }
+                lockService.save(lockedBlock.copy(accessorRoleIds = accessorRoleIds)).onFailure {
+                    sender.sendMessage("$RED${plugin.language["CommandAccessorsAddFailedToSaveLockedBlock"]}")
+                    plugin.logger.log(SEVERE, "Failed to save locked block: ${it.reason.message}", it.reason.cause)
+                    return@Runnable
+                }
+                sender.sendMessage("$GREEN${plugin.language["CommandAccessorsAddRoleSuccess", role.name]}")
+                plugin.server.scheduler.runTask(
+                    plugin,
+                    Runnable {
+                        sender.performCommand("accessors list ${lockedBlock.block.x} ${lockedBlock.block.y} ${lockedBlock.block.z}")
+                    }
+                )
+            }
+        )
     }
 
     private fun addAccessor(sender: Player, blocks: List<Block>, accessor: OfflinePlayer) {
@@ -202,9 +288,17 @@ class MfAccessorsAddCommand(private val plugin: MedievalFactions) : CommandExecu
         !sender.hasPermission("mf.accessors.add") && !sender.hasPermission("mf.grantaccess") -> emptyList()
         args.size <= 3 -> emptyList()
         args.size == 4 ->
-            plugin.server.offlinePlayers
-                .filter { it.name?.lowercase()?.startsWith(args[3].lowercase()) == true }
-                .mapNotNull(OfflinePlayer::getName)
+            (
+                plugin.server.offlinePlayers.mapNotNull(OfflinePlayer::getName) +
+                    roleAliases.first()
+                )
+                .filter { it.lowercase().startsWith(args[3].lowercase()) }
+        args.size == 5 && args[3].lowercase() in roleAliases && sender is Player ->
+            plugin.services.factionService.getFaction(MfPlayerId(sender.uniqueId.toString()))
+                ?.roles
+                ?.map { it.name }
+                ?.filter { it.lowercase().startsWith(args[4].lowercase()) }
+                .orEmpty()
         else -> emptyList()
     }
 }

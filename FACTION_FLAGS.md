@@ -20,7 +20,10 @@ Faction flags are settings that can be configured per-faction to customize how t
   - [protectVillagerTrade](#protectvillagertrade)
   - [coatofarms](#coatofarms)
   - [maxEmbassyChunks](#maxembassychunks)
+
+  - [allowMobGriefing](#allowmobgriefing)
 - [Default Values](#default-values)
+- [Forced Flags](#forced-flags)
 - [Use Cases](#use-cases)
 
 ## Managing Faction Flags
@@ -44,6 +47,22 @@ To set a flag value for your faction:
 /f flag set color #FF0000
 /f flag set allowFriendlyFire true
 /f flag set neutral false
+```
+
+A boolean flag also accepts the words for true and false in the server's language (`language` in `config.yml`): `wahr`/`falsch` in German, `vrai`/`faux` in French, `verdadeiro`/`falso` in Brazilian Portuguese, ignoring case. `true` and `false` are always accepted, whatever the language. `/f flag list` and the confirmation after setting a flag show boolean values in the server's language, and tab completion suggests them. The words come from the `FlagValueTrue` and `FlagValueFalse` keys in the language file.
+
+![Chat in German: /f flag set acceptBonusPower falsch is confirmed, and the flag list that follows shows every boolean flag as wahr or falsch](docs/images/flag-values/flag-list-de.png)
+
+*`/f flag set acceptBonusPower falsch` on a server with `language: de-DE`, after `/f flag set allowFriendlyFire wahr`. Captured with a scripted bot client on a throwaway Spigot 1.21.1 test server running Medieval Factions 10.2.1-SNAPSHOT; the server's real chat output, drawn as Minecraft chat. The page-links line under the list is left out of the image.*
+
+```mermaid
+flowchart TD
+    A["/f flag set &lt;boolean flag&gt; &lt;value&gt;"] --> B{"value is exactly<br/>true or false?"}
+    B -- yes --> T[Stored as that boolean]
+    B -- no --> C{"matches FlagValueTrue or FlagValueFalse,<br/>ignoring case and spaces?<br/>(e.g. wahr / falsch)"}
+    C -- yes --> T
+    C -- no --> R["Refused: FactionFlagBooleanCoercionFailed"]
+    T --> D["Confirmation and /f flag list show the value<br/>in the server language"]
 ```
 
 ### Permissions
@@ -353,6 +372,30 @@ The founding Owner may set the arms and may hand that right to another role:
 - An operator holding `mf.force.flag` can set any faction's arms with `/f flag set [faction] coatofarms [code]`.
 - A faction created before this flag existed can never have `SET_FLAG(coatofarms)` granted to any of its roles, operator included, because both grant lists involved are written once when the faction is created. Such a faction's arms can still be set by an operator with `mf.force.flag`.
 
+### allowMobGriefing
+**Type:** Boolean (true/false)  
+**Default:** `true` (configurable in config.yml)  
+**Description:** Controls whether mobs can change blocks in your faction territory.
+
+**Impact:**
+- When `true`: Mobs change blocks in your territory as they do anywhere else
+- When `false`: Mobs cannot change blocks in your territory. This covers endermen picking up blocks, zombies breaking doors, ravagers and other mobs trampling crops and farmland, withers breaking blocks, silverfish entering stone and sheep eating grass
+
+**Use Cases:**
+- Set to `false` to stop endermen carrying off builds and zombies breaking down doors
+- Set to `false` to protect farms from trampling mobs
+
+**Command:**
+```
+/f flag set allowMobGriefing false
+/f flag set allowMobGriefing true
+```
+
+**Important Notes:**
+- Explosions (creepers, ghast fireballs, TNT) are not covered by this flag
+- Players, falling blocks (sand, gravel) and other non-mob entities are not affected
+- Factions created before this flag existed use the `factions.defaults.flags.allowMobGriefing` value (`true` unless changed)
+
 ---
 
 ## Default Values
@@ -375,7 +418,23 @@ factions:
       protectVillagerTrade: true
       maxEmbassyChunks: 4
       coatofarms: ''  # or a code to give every new faction the same arms
+      allowMobGriefing: true
 ```
+
+## Forced Flags
+
+A server can fix a flag's value for every faction by listing it under `factions.forcedFlags` in `config.yml`. A forced flag always reads as its value under `factions.defaults.flags`, and `/f flag set` refuses to change it, even for holders of `mf.force.flag`. For example, to keep friendly fire on in every faction:
+
+```yaml
+factions:
+  defaults:
+    flags:
+      allowFriendlyFire: true
+  forcedFlags:
+  - allowFriendlyFire
+```
+
+The value each faction had stored is kept, so removing a flag from the list gives every faction its own setting back. `color` cannot be forced. The list is read at startup.
 
 ## Use Cases
 

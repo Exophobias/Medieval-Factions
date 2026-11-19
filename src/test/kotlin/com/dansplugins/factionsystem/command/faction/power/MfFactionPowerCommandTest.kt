@@ -2,6 +2,7 @@ package com.dansplugins.factionsystem.command.faction.power
 
 import com.dansplugins.factionsystem.MedievalFactions
 import com.dansplugins.factionsystem.TestUtils
+import com.dansplugins.factionsystem.claim.MfClaimedChunk
 import com.dansplugins.factionsystem.claim.MfClaimService
 import com.dansplugins.factionsystem.faction.MfFaction
 import com.dansplugins.factionsystem.faction.MfFactionService
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.TestInstance
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.eq
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import java.util.Locale
@@ -103,6 +105,10 @@ class MfFactionPowerCommandTest {
         stubFactionPower(faction, power = 5.0)
         `when`(config.getBoolean("factions.limitLand")).thenReturn(true)
         `when`(claimService.getClaimCount(faction.id)).thenReturn(3)
+        `when`(claimService.getClaims(faction.id)).thenReturn(
+            listOf(mock(MfClaimedChunk::class.java), mock(MfClaimedChunk::class.java), mock(MfClaimedChunk::class.java))
+        )
+        `when`(claimService.getClaimLimit(faction.id, 5.0, null)).thenReturn(5.0)
         `when`(language["CommandFactionPowerFactionClaims", "3", "5"]).thenReturn("Faction claims: 3/5")
 
         // execute
@@ -111,6 +117,38 @@ class MfFactionPowerCommandTest {
         // verify — the claims line reports used-of-capacity (capacity = floor(power))
         assertTrue(result)
         verify(player).sendMessage("${ChatColor.GRAY}Faction claims: 3/5")
+    }
+
+    @Test
+    fun testOnCommand_capacityUsesTheClaimPowerCostOfTheSendersWorld() {
+        // prepare — 5 power at 2 power per chunk in the sender's world holds 2 chunks, not 5
+        val player = fixture.player
+        val command = fixture.command
+        val mfPlayer = mock(MfPlayer::class.java)
+        val faction = mock(MfFaction::class.java)
+        val worldId = java.util.UUID.randomUUID()
+        val world = mock(org.bukkit.World::class.java)
+        `when`(world.uid).thenReturn(worldId)
+        `when`(player.world).thenReturn(world)
+        `when`(player.hasPermission("mf.power")).thenReturn(true)
+        `when`(player.hasPermission("mf.power.view.other")).thenReturn(false)
+        `when`(playerService.getPlayer(player)).thenReturn(mfPlayer)
+        `when`(factionService.getFaction(mfPlayer.id)).thenReturn(faction)
+        stubFactionPower(faction, power = 5.0)
+        `when`(config.getBoolean("factions.limitLand")).thenReturn(true)
+        `when`(claimService.getClaims(faction.id)).thenReturn(
+            listOf(mock(MfClaimedChunk::class.java), mock(MfClaimedChunk::class.java))
+        )
+        `when`(claimService.getClaimCount(faction.id)).thenReturn(2)
+        `when`(claimService.getClaimLimit(faction.id, 5.0, worldId)).thenReturn(2.0)
+        `when`(language["CommandFactionPowerFactionClaims", "2", "2"]).thenReturn("Faction claims: 2/2")
+
+        // execute
+        val result = uut.onCommand(player, command, "label", arrayOf())
+
+        // verify
+        assertTrue(result)
+        verify(player).sendMessage("${ChatColor.GRAY}Faction claims: 2/2")
     }
 
     @Test
@@ -201,6 +239,40 @@ class MfFactionPowerCommandTest {
         `when`(flags.acceptBonusPower).thenReturn(acceptBonusPowerFlag)
         `when`(faction.flags).thenReturn(flagValues)
         `when`(flagValues[acceptBonusPowerFlag]).thenReturn(false)
+    }
+
+    @Test
+    fun testOnCommand_showsWhenThePlayersPowerIsFixed() {
+        // prepare — an admin has fixed the player's power with /power setfixed (#1682)
+        val player = fixture.player
+        val mfPlayer = MfPlayer(MfPlayerId(UUID.randomUUID().toString()), power = 12.0, powerAtLogout = 12.0, fixedPower = 12.0)
+        `when`(player.hasPermission("mf.power")).thenReturn(true)
+        `when`(player.hasPermission("mf.power.view.other")).thenReturn(false)
+        `when`(playerService.getPlayer(player)).thenReturn(mfPlayer)
+        `when`(language["CommandFactionPowerPlayerPowerFixed", "12"]).thenReturn("Power fixed at 12")
+
+        // execute
+        uut.onCommand(player, fixture.command, "label", arrayOf())
+
+        // verify
+        verify(player).sendMessage("${ChatColor.GRAY}Power fixed at 12")
+    }
+
+    @Test
+    fun testOnCommand_saysNothingAboutFixedPowerWhenItIsNotFixed() {
+        // prepare
+        val player = fixture.player
+        val mfPlayer = MfPlayer(MfPlayerId(UUID.randomUUID().toString()), power = 12.0, powerAtLogout = 12.0)
+        `when`(player.hasPermission("mf.power")).thenReturn(true)
+        `when`(player.hasPermission("mf.power.view.other")).thenReturn(false)
+        `when`(playerService.getPlayer(player)).thenReturn(mfPlayer)
+        `when`(language["CommandFactionPowerPlayerPowerFixed", "12"]).thenReturn("Power fixed at 12")
+
+        // execute
+        uut.onCommand(player, fixture.command, "label", arrayOf())
+
+        // verify
+        verify(player, never()).sendMessage("${ChatColor.GRAY}Power fixed at 12")
     }
 
     private fun mockServices() {

@@ -3,6 +3,7 @@ package com.dansplugins.factionsystem.claim
 import com.dansplugins.factionsystem.faction.MfFactionId
 import com.dansplugins.factionsystem.jooq.Tables.MF_CLAIMED_CHUNK
 import com.dansplugins.factionsystem.jooq.Tables.MF_LOCKED_BLOCK
+import com.dansplugins.factionsystem.jooq.Tables.MF_LOCKED_ENTITY
 import com.dansplugins.factionsystem.jooq.tables.records.MfClaimedChunkRecord
 import org.jooq.DSLContext
 import java.util.*
@@ -56,6 +57,11 @@ class JooqMfClaimedChunkRepository(private val dsl: DSLContext) : MfClaimedChunk
                     .where(MF_LOCKED_BLOCK.WORLD_ID.eq(claim.worldId.toString()))
                     .and(MF_LOCKED_BLOCK.CHUNK_X.eq(claim.x))
                     .and(MF_LOCKED_BLOCK.CHUNK_Z.eq(claim.z))
+                    .execute()
+                tx.deleteFrom(MF_LOCKED_ENTITY)
+                    .where(MF_LOCKED_ENTITY.WORLD_ID.eq(claim.worldId.toString()))
+                    .and(MF_LOCKED_ENTITY.CHUNK_X.eq(claim.x))
+                    .and(MF_LOCKED_ENTITY.CHUNK_Z.eq(claim.z))
                     .execute()
             }
 

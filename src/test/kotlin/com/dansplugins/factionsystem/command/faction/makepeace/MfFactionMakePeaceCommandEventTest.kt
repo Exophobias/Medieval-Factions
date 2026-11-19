@@ -59,6 +59,7 @@ class MfFactionMakePeaceCommandEventTest {
         fired.clear()
 
         val plugin = mock(MedievalFactions::class.java)
+        `when`(plugin.truceService).thenReturn(com.dansplugins.factionsystem.relationship.MfTruceService({ 0L }, null))
         val services = mock(Services::class.java)
         val factionService = mock(MfFactionService::class.java)
         val playerService = mock(MfPlayerService::class.java)

@@ -2,9 +2,11 @@ package com.dansplugins.factionsystem.storage.json
 
 import com.dansplugins.factionsystem.MedievalFactions
 import com.dansplugins.factionsystem.failure.OptimisticLockingFailureException
+import com.dansplugins.factionsystem.player.MfMaxPower
 import com.dansplugins.factionsystem.player.MfPlayer
 import com.dansplugins.factionsystem.player.MfPlayerId
 import com.dansplugins.factionsystem.player.MfPlayerRepository
+import com.dansplugins.factionsystem.player.MfPowerUpdateSettings
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import org.everit.json.schema.Schema
@@ -68,15 +70,22 @@ class JsonMfPlayerRepository(
         updated
     }
 
-    override fun increaseOnlinePlayerPower(onlinePlayerIds: List<MfPlayerId>) = storageManager.withFileLock(fileName) {
+    /** `players.leaderMaxPower` for the players in [leaderIds] when it is set, else `players.maxPower` ([MfMaxPower]). */
+    private fun maxPowerOf(player: MfPlayer, leaderIds: Set<MfPlayerId>, maxPower: Double, leaderMaxPower: Double?) =
+        player.fixedPower ?: player.maxPowerOverride ?: if (leaderMaxPower != null && player.id in leaderIds) leaderMaxPower else maxPower
+
+    override fun increaseOnlinePlayerPower(onlinePlayerIds: List<MfPlayerId>, leaderIds: Set<MfPlayerId>) = storageManager.withFileLock(fileName) {
         val data = loadData()
         val minPower = plugin.config.getDouble("players.minPower")
+        val configMaxPower = MfMaxPower.maxPower(plugin.config)
+        val leaderMaxPower = MfMaxPower.leaderMaxPower(plugin.config)
         val hoursToReachMax = plugin.config.getDouble("players.hoursToReachMaxPower")
-        val timeIncrementHours = 0.25
+        val timeIncrementHours = MfPowerUpdateSettings.intervalHours(plugin.config)
 
+        // A player whose power an admin has fixed (/power setfixed) neither gains nor loses power.
         data.players.forEachIndexed { index, player ->
-            val maxPower = player.effectiveMaxPower(plugin)
-            if (player.id in onlinePlayerIds && player.power < maxPower) {
+            val maxPower = maxPowerOf(player, leaderIds, configMaxPower, leaderMaxPower)
+            if (player.id in onlinePlayerIds && player.power < maxPower && !player.isPowerFixed) {
                 val currentPower = player.power
                 // Replicate the power increase formula from JooqMfPlayerRepository
                 val normalizedPower = currentPower / maxPower
@@ -100,14 +109,19 @@ class JsonMfPlayerRepository(
         saveData(data)
     }
 
-    override fun decreaseOfflinePlayerPower(onlinePlayerIds: List<MfPlayerId>) = storageManager.withFileLock(fileName) {
+    override fun decreaseOfflinePlayerPower(onlinePlayerIds: List<MfPlayerId>, leaderIds: Set<MfPlayerId>) = storageManager.withFileLock(fileName) {
         val data = loadData()
         val minPower = plugin.config.getDouble("players.minPower")
+        val configMaxPower = MfMaxPower.maxPower(plugin.config)
+        val leaderMaxPower = MfMaxPower.leaderMaxPower(plugin.config)
         val hoursToReachMin = plugin.config.getDouble("players.hoursToReachMinPower")
-        val timeIncrementHours = 0.25
+        val timeIncrementHours = MfPowerUpdateSettings.intervalHours(plugin.config)
 
         data.players.forEachIndexed { index, player ->
-            if (player.id !in onlinePlayerIds && player.powerAtLogout > minPower && player.power > minPower) {
+            val maxPower = maxPowerOf(player, leaderIds, configMaxPower, leaderMaxPower)
+            // The argument lists the ONLINE players (MfPlayerService passes them, as JooqMfPlayerRepository expects);
+            // decay applies to everyone else.
+            if (player.id !in onlinePlayerIds && player.powerAtLogout > minPower && player.power > minPower && !player.isPowerFixed) {
                 // Replicate the power decrease formula from JooqMfPlayerRepository
                 // This uses powerAtLogout to calculate the correct power decay over time
                 val currentPower = min(player.power, player.powerAtLogout)
@@ -134,7 +148,7 @@ class JsonMfPlayerRepository(
                 val newNormalizedPower = -(timeNormalized.pow(4)) + 1
                 val newPower = (newNormalizedPower * powerRange) + minPower
 
-                val ceiling = max(player.effectiveMaxPower(plugin), player.powerAtLogout)
+                val ceiling = max(maxPower, player.powerAtLogout)
                 val clampedPower = max(minPower, min(ceiling, newPower))
                 data.players[index] = player.copy(
                     power = clampedPower,
@@ -144,5 +158,20 @@ class JsonMfPlayerRepository(
         }
 
         saveData(data)
+    }
+
+    override fun clampPowerToMax(leaderIds: Set<MfPlayerId>) = storageManager.withFileLock(fileName) {
+        val data = loadData()
+        val configMaxPower = MfMaxPower.maxPower(plugin.config)
+        val leaderMaxPower = MfMaxPower.leaderMaxPower(plugin.config)
+        var changed = false
+        data.players.forEachIndexed { index, player ->
+            val maxPower = maxPowerOf(player, leaderIds, configMaxPower, leaderMaxPower)
+            if (player.power > maxPower && !player.isPowerFixed) {
+                data.players[index] = player.copy(power = maxPower, version = player.version + 1)
+                changed = true
+            }
+        }
+        if (changed) saveData(data)
     }
 }

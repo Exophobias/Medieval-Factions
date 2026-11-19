@@ -48,6 +48,10 @@ class BlockPlaceListener(private val plugin: MedievalFactions) : Listener {
             return
         }
 
+        // factions.allowBuildingEverywhere lifts territory and wilderness protection for placing blocks (#1804)
+        if (plugin.config.getBoolean("factions.allowBuildingEverywhere") &&
+            !embassyBoundary.isEmbassy(embassyBoundary.point(event.block))) return
+
         val claimService = plugin.services.claimService
         val claim = claimService.getClaim(event.block.chunk)
         if (claim == null) {
@@ -95,7 +99,15 @@ class BlockPlaceListener(private val plugin: MedievalFactions) : Listener {
             }
             EmbassyAccessDecision.NONE -> Unit
         }
-        if (!claimService.isInteractionAllowed(mfPlayer.id, claim) &&
+        if (claimService.isInteractionAllowed(mfPlayer.id, claim)) {
+            val lockedArea = plugin.services.lockedAreaService.getRefusingArea(mfPlayer, event.player, claim, MfBlockPosition.fromBukkitBlock(event.block))
+            if (lockedArea != null) {
+                event.isCancelled = true
+                event.player.sendMessage("$RED${plugin.language["CannotPlaceBlockInLockedArea", lockedArea.name]}")
+            }
+            return
+        }
+        if (
             !claimService.isOverridden(
                     mfPlayer.id,
                     event.block.world,

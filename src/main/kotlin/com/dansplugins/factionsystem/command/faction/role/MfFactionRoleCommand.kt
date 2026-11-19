@@ -20,6 +20,8 @@ class MfFactionRoleCommand(private val plugin: MedievalFactions) : CommandExecut
     private val factionRoleDeleteCommand = MfFactionRoleDeleteCommand(plugin)
     private val factionRoleRenameCommand = MfFactionRoleRenameCommand(plugin)
     private val factionRoleSetDefaultCommand = MfFactionRoleSetDefaultCommand(plugin)
+    private val factionRoleMoveCommand = MfFactionRoleMoveCommand(plugin)
+    private val factionRoleSetPrefixCommand = MfFactionRoleSetPrefixCommand(plugin)
 
     private val viewAliases = listOf("view", plugin.language["CmdFactionRoleView"])
     private val setPermissionAliases = listOf("setpermission", plugin.language["CmdFactionRoleSetPermission"])
@@ -29,6 +31,8 @@ class MfFactionRoleCommand(private val plugin: MedievalFactions) : CommandExecut
     private val deleteAliases = listOf("delete", "remove", plugin.language["CmdFactionRoleDelete"])
     private val renameAliases = listOf("rename", "setname", plugin.language["CmdFactionRoleRename"])
     private val setDefaultAliases = listOf("setdefault", plugin.language["CmdFactionRoleSetDefault"])
+    private val moveAliases = listOf("move", plugin.language["CmdFactionRoleMove"])
+    private val setPrefixAliases = listOf("setprefix", plugin.language["CmdFactionRoleSetPrefix"])
 
     private val subcommands = viewAliases +
         setPermissionAliases +
@@ -37,7 +41,9 @@ class MfFactionRoleCommand(private val plugin: MedievalFactions) : CommandExecut
         createAliases +
         deleteAliases +
         renameAliases +
-        setDefaultAliases
+        setDefaultAliases +
+        moveAliases +
+        setPrefixAliases
 
     private fun helpEntries() = NativeCommandHelp.forRoot(NativeCommandHelp.catalog(plugin), "f role")
     private fun permitted(sender: CommandSender, alias: String): Boolean = when (alias.lowercase()) {
@@ -49,6 +55,8 @@ class MfFactionRoleCommand(private val plugin: MedievalFactions) : CommandExecut
         in deleteAliases -> NativeCommandHelp.canUse(sender, "/f role delete", helpEntries())
         in renameAliases -> NativeCommandHelp.canUse(sender, "/f role rename", helpEntries())
         in setDefaultAliases -> NativeCommandHelp.canUse(sender, "/f role setdefault", helpEntries())
+        in moveAliases -> sender.hasPermission("mf.role.move")
+        in setPrefixAliases -> sender.hasPermission("mf.role.setprefix")
         "help" -> helpEntries().any { it.allowed(sender) && !it.container }
         else -> false
     }
@@ -108,6 +116,8 @@ class MfFactionRoleCommand(private val plugin: MedievalFactions) : CommandExecut
             in deleteAliases -> factionRoleDeleteCommand.execute(sender, subcommandArgs, forcedFactionId)
             in renameAliases -> factionRoleRenameCommand.execute(sender, subcommandArgs, forcedFactionId)
             in setDefaultAliases -> factionRoleSetDefaultCommand.execute(sender, subcommandArgs, forcedFactionId)
+            in moveAliases -> factionRoleMoveCommand.execute(sender, subcommandArgs, forcedFactionId)
+            in setPrefixAliases -> factionRoleSetPrefixCommand.execute(sender, subcommandArgs, forcedFactionId)
             else -> {
                 NativeCommandHelp.unknown(sender)
                 NativeCommandHelp.render(sender, "f role", emptyArray(), helpEntries())
@@ -135,6 +145,8 @@ class MfFactionRoleCommand(private val plugin: MedievalFactions) : CommandExecut
             in deleteAliases -> factionRoleDeleteCommand.onTabComplete(sender, command, label, args.drop(1).toTypedArray())
             in renameAliases -> factionRoleRenameCommand.onTabComplete(sender, command, label, args.drop(1).toTypedArray())
             in setDefaultAliases -> factionRoleSetDefaultCommand.onTabComplete(sender, command, label, args.drop(1).toTypedArray())
+            in moveAliases -> factionRoleMoveCommand.onTabComplete(sender, command, label, args.drop(1).toTypedArray())
+            in setPrefixAliases -> factionRoleSetPrefixCommand.onTabComplete(sender, command, label, args.drop(1).toTypedArray())
             else -> emptyList()
         }
     }

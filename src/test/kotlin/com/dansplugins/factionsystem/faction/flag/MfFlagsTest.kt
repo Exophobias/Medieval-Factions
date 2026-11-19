@@ -50,7 +50,8 @@ class MfFlagsTest {
                 "liegeChainCanInteractWithLand",
                 "protectVillagerTrade",
                 "maxEmbassyChunks",
-                "coatofarms"
+                "coatofarms",
+                "allowMobGriefing"
             ),
             flags.map { it.name }
         )

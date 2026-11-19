@@ -12,6 +12,7 @@ class MfFlagValues(
             .filter { (key, _) -> key != null }
             .associate { (key, value) -> key!! to value }
     operator fun <T : Any> get(flag: MfFlag<T>): T {
+        if (plugin.flags.isForced(flag)) return flag.defaultValue
         if (!valuesByName.containsKey(flag.name)) return flag.defaultValue
         val stored = valuesByName[flag.name]
         // Gson reads JSON numbers in flag maps as Double. Require an exact integral conversion.

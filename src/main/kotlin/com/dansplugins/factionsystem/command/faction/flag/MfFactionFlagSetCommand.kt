@@ -9,6 +9,7 @@ import com.dansplugins.factionsystem.faction.flag.MfFlagValidationFailure
 import com.dansplugins.factionsystem.faction.flag.MfFlagValidationSuccess
 import com.dansplugins.factionsystem.faction.flag.MfFlagValueCoercionFailure
 import com.dansplugins.factionsystem.faction.flag.MfFlagValueCoercionSuccess
+import com.dansplugins.factionsystem.faction.flag.displayFlagValue
 import com.dansplugins.factionsystem.player.MfPlayer
 import dev.forkhandles.result4k.onFailure
 import dev.forkhandles.result4k.valueOrNull
@@ -103,6 +104,10 @@ class MfFactionFlagSetCommand(private val plugin: MedievalFactions) : CommandExe
         val flag = plugin.flags.get<Any>(parsedCommand.flagName)
         if (flag == null) {
             sender.sendMessage("$RED${plugin.language["CommandFactionFlagSetInvalidFlag"]}")
+            return true
+        }
+        if (plugin.flags.isForced(flag)) {
+            sender.sendMessage("$RED${plugin.language["CommandFactionFlagSetFlagForced", flag.name]}")
             return true
         }
 
@@ -305,13 +310,15 @@ class MfFactionFlagSetCommand(private val plugin: MedievalFactions) : CommandExe
         }
 
         val factionService = plugin.services.factionService
-        factionService.save(faction.copy(flags = faction.flags + (flag to value))).onFailure {
+        // update() rather than save(faction.copy(...)): a faction named in the command is read on the main thread, and
+        // kept for as long as a value prompt is open, so it can be older than the stored faction (#2121).
+        factionService.update(faction.id) { it.copy(flags = it.flags + (flag to value)) }.onFailure {
             sender.sendMessage("$RED${plugin.language["CommandFactionFlagSetFailedToSaveFaction"]}")
             plugin.logger.log(SEVERE, "Failed to save faction: ${it.reason.message}", it.reason.cause)
             return
         }
 
-        sender.sendMessage("$GREEN${plugin.language["CommandFactionFlagSetSuccess", flag.name, value.toString()]}")
+        sender.sendMessage("$GREEN${plugin.language["CommandFactionFlagSetSuccess", flag.name, displayFlagValue(plugin.language, value)]}")
         redirectToFlagList(sender, faction, targetFaction, page)
     }
 
@@ -363,11 +370,25 @@ class MfFactionFlagSetCommand(private val plugin: MedievalFactions) : CommandExe
                     // First arg is faction, suggest flag names
                     availableFlags.filter { it.name.lowercase().startsWith(args[1].lowercase()) }.map { it.name }
                 } else {
-                    // First arg is flag, no more suggestions
-                    emptyList()
+                    // First arg is flag, suggest values
+                    valueSuggestions(args[0], args[1])
                 }
+            }
+            args.size == 2 -> valueSuggestions(args[0], args[1])
+            args.size == 3 && hasForcePermission -> {
+                val unquotedArgs = args.unquote()
+                val potentialFaction = factionService.getFaction(MfFactionId(unquotedArgs[0])) ?: factionService.getFaction(unquotedArgs[0])
+                if (potentialFaction != null) valueSuggestions(args[1], args[2]) else emptyList()
             }
             else -> emptyList()
         }
+    }
+
+    /** For a boolean flag, the server language's words for true and false that start with [typed]. */
+    private fun valueSuggestions(flagName: String, typed: String): List<String> {
+        val flag = plugin.flags.get<Any>(flagName) ?: return emptyList()
+        if (flag.type != Boolean::class) return emptyList()
+        return listOf(displayFlagValue(plugin.language, true), displayFlagValue(plugin.language, false))
+            .filter { it.lowercase().startsWith(typed.lowercase()) }
     }
 }
