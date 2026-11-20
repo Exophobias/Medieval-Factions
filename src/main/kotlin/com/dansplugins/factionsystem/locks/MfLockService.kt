@@ -226,49 +226,49 @@ class MfLockService(private val plugin: MedievalFactions, private val repository
     // --- locked armour stands and item frames (#1679) ---
 
     /** Locks the entity with the UUID [entityId], which stands in [claim], for [player]. */
-    fun lockEntity(entityId: UUID, claim: MfClaimedChunk, player: MfPlayer): Result4k<MfLockedEntity, ServiceFailure> = mutationLock.withLock { resultFrom {
-        val liveClaim = plugin.services.claimService.getClaim(claim.worldId, claim.x, claim.z)
-        require(liveClaim?.factionId == claim.factionId) { "Claim ownership changed before the entity could be locked" }
-        requireEntityOwner(claim.worldId, claim.x, claim.z, player.id)
-        require(lockedEntities[entityId] == null) { "Entity is already locked" }
-        val lockedEntity = repository.upsertLockedEntity(
-            MfLockedEntity(
-                entityId = entityId,
-                worldId = claim.worldId,
-                chunkX = claim.x,
-                chunkZ = claim.z,
-                playerId = player.id
+    fun lockEntity(entityId: UUID, claim: MfClaimedChunk, player: MfPlayer): Result4k<MfLockedEntity, ServiceFailure> = mutationLock.withLock {
+        resultFrom {
+            val liveClaim = plugin.services.claimService.getClaim(claim.worldId, claim.x, claim.z)
+            require(liveClaim?.factionId == claim.factionId) { "Claim ownership changed before the entity could be locked" }
+            requireEntityOwner(claim.worldId, claim.x, claim.z, player.id)
+            require(lockedEntities[entityId] == null) { "Entity is already locked" }
+            val lockedEntity = repository.upsertLockedEntity(
+                MfLockedEntity(
+                    entityId = entityId,
+                    worldId = claim.worldId,
+                    chunkX = claim.x,
+                    chunkZ = claim.z,
+                    playerId = player.id
+                )
             )
-        )
-        lockedEntities[entityId] = lockedEntity
-        return@resultFrom lockedEntity
-    }.mapFailure { exception ->
-        ServiceFailure(exception.toServiceFailureType(), "Service error: ${exception.message}", exception)
+            lockedEntities[entityId] = lockedEntity
+            return@resultFrom lockedEntity
+        }.mapFailure { exception ->
+            ServiceFailure(exception.toServiceFailureType(), "Service error: ${exception.message}", exception)
+        }
     }
 
+    fun saveLockedEntity(lockedEntity: MfLockedEntity): Result4k<MfLockedEntity, ServiceFailure> = mutationLock.withLock {
+        resultFrom {
+            val current = lockedEntities[lockedEntity.entityId]
+            require(current?.id == lockedEntity.id && current.version == lockedEntity.version) { "Entity lock is stale or was removed" }
+            requireEntityOwner(lockedEntity.worldId, lockedEntity.chunkX, lockedEntity.chunkZ, lockedEntity.playerId)
+            val saved = repository.upsertLockedEntity(lockedEntity)
+            lockedEntities[saved.entityId] = saved
+            return@resultFrom saved
+        }.mapFailure { exception ->
+            ServiceFailure(exception.toServiceFailureType(), "Service error: ${exception.message}", exception)
+        }
     }
 
-    fun saveLockedEntity(lockedEntity: MfLockedEntity): Result4k<MfLockedEntity, ServiceFailure> = mutationLock.withLock { resultFrom {
-        val current = lockedEntities[lockedEntity.entityId]
-        require(current?.id == lockedEntity.id && current.version == lockedEntity.version) { "Entity lock is stale or was removed" }
-        requireEntityOwner(lockedEntity.worldId, lockedEntity.chunkX, lockedEntity.chunkZ, lockedEntity.playerId)
-        val saved = repository.upsertLockedEntity(lockedEntity)
-        lockedEntities[saved.entityId] = saved
-        return@resultFrom saved
-    }.mapFailure { exception ->
-        ServiceFailure(exception.toServiceFailureType(), "Service error: ${exception.message}", exception)
-    }
-
-    }
-
-    fun deleteLockedEntity(entityId: UUID): Result4k<Unit, ServiceFailure> = mutationLock.withLock { resultFrom {
-        repository.deleteLockedEntity(entityId)
-        lockedEntities.remove(entityId)
-        return@resultFrom
-    }.mapFailure { exception ->
-        ServiceFailure(exception.toServiceFailureType(), "Service error: ${exception.message}", exception)
-    }
-
+    fun deleteLockedEntity(entityId: UUID): Result4k<Unit, ServiceFailure> = mutationLock.withLock {
+        resultFrom {
+            repository.deleteLockedEntity(entityId)
+            lockedEntities.remove(entityId)
+            return@resultFrom
+        }.mapFailure { exception ->
+            ServiceFailure(exception.toServiceFailureType(), "Service error: ${exception.message}", exception)
+        }
     }
 
     fun getLockedEntity(entityId: UUID): MfLockedEntity? = mutationLock.withLock { lockedEntities[entityId] }

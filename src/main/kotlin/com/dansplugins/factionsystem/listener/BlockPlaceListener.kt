@@ -50,7 +50,10 @@ class BlockPlaceListener(private val plugin: MedievalFactions) : Listener {
 
         // factions.allowBuildingEverywhere lifts territory and wilderness protection for placing blocks (#1804)
         if (plugin.config.getBoolean("factions.allowBuildingEverywhere") &&
-            !embassyBoundary.isEmbassy(embassyBoundary.point(event.block))) return
+            !embassyBoundary.isEmbassy(embassyBoundary.point(event.block))
+        ) {
+            return
+        }
 
         val claimService = plugin.services.claimService
         val claim = claimService.getClaim(event.block.chunk)

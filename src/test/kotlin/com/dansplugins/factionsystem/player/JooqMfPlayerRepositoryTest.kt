@@ -1,10 +1,15 @@
 package com.dansplugins.factionsystem.player
 
 import com.dansplugins.factionsystem.MedievalFactions
+import com.dansplugins.factionsystem.chat.MfFactionChatChannel
 import com.dansplugins.factionsystem.failure.OptimisticLockingFailureException
+import org.bukkit.configuration.file.FileConfiguration
 import org.flywaydb.core.Flyway
 import org.flywaydb.core.api.MigrationVersion
+import org.h2.jdbcx.JdbcDataSource
+import org.jooq.DSLContext
 import org.jooq.SQLDialect
+import org.jooq.conf.Settings
 import org.jooq.impl.DSL
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -14,17 +19,11 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.`when`
 import java.sql.DriverManager
 import java.util.UUID
 import java.util.logging.Logger
 import javax.sql.DataSource
-
-import com.dansplugins.factionsystem.chat.MfFactionChatChannel
-import org.bukkit.configuration.file.FileConfiguration
-import org.h2.jdbcx.JdbcDataSource
-import org.jooq.DSLContext
-import org.jooq.conf.Settings
-import org.mockito.Mockito.`when`
 
 class JooqMfPlayerRepositoryTest {
     private lateinit var dsl: DSLContext
@@ -35,7 +34,6 @@ class JooqMfPlayerRepositoryTest {
         dsl = migratedH2Dsl()
         repository = JooqMfPlayerRepository(powerConfiguredPlugin(), dsl)
     }
-
 
     @Test
     fun staleSaveCannotOverwriteNewerPlayerState() {

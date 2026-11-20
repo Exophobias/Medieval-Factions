@@ -4,10 +4,10 @@ import com.dansplugins.factionsystem.MedievalFactions
 import com.dansplugins.factionsystem.api.ClaimAction
 import com.dansplugins.factionsystem.claim.EmbassyAccessDecision
 import com.dansplugins.factionsystem.claim.MfEmbassyStatus
+import com.dansplugins.factionsystem.locks.MfLockedEntity
 import com.dansplugins.factionsystem.player.MfPlayer
 import com.dansplugins.factionsystem.player.MfPlayerId
 import dev.forkhandles.result4k.onFailure
-import com.dansplugins.factionsystem.locks.MfLockedEntity
 import org.bukkit.ChatColor.RED
 import org.bukkit.Material
 import org.bukkit.entity.ArmorStand

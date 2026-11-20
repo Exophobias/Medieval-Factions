@@ -7,9 +7,9 @@ import com.dansplugins.factionsystem.area.MfBlockPosition
 import com.dansplugins.factionsystem.claim.MfClaimService
 import com.dansplugins.factionsystem.claim.MfEmbassyService
 import com.dansplugins.factionsystem.event.faction.FactionCreateEvent
+import com.dansplugins.factionsystem.event.faction.FactionDeletedEvent
 import com.dansplugins.factionsystem.event.faction.FactionDescriptionChangeEvent
 import com.dansplugins.factionsystem.event.faction.FactionDisbandEvent
-import com.dansplugins.factionsystem.event.faction.FactionDeletedEvent
 import com.dansplugins.factionsystem.event.faction.FactionJoinEvent
 import com.dansplugins.factionsystem.event.faction.FactionLeaveEvent
 import com.dansplugins.factionsystem.event.faction.FactionPrefixChangeEvent
@@ -34,8 +34,8 @@ import com.dansplugins.factionsystem.locks.MfLockedBlock
 import com.dansplugins.factionsystem.map.MapService
 import com.dansplugins.factionsystem.player.MfPlayer
 import com.dansplugins.factionsystem.player.MfPlayerId
-import com.dansplugins.factionsystem.service.Services
 import com.dansplugins.factionsystem.relationship.MfFactionRelationshipService
+import com.dansplugins.factionsystem.service.Services
 import dev.forkhandles.result4k.Failure
 import dev.forkhandles.result4k.Result4k
 import dev.forkhandles.result4k.Success
@@ -819,13 +819,15 @@ class MfFactionServiceTest {
         val service = MfFactionService(plugin, repository)
         var attempts = 0
 
-        val updated = valueOf(service.update(factionId) { current ->
-            if (++attempts == 1) {
-                // A concurrent command commits and publishes after this update read its snapshot.
-                valueOf(service.save(current.copy(bonusPower = 7.0)))
+        val updated = valueOf(
+            service.update(factionId) { current ->
+                if (++attempts == 1) {
+                    // A concurrent command commits and publishes after this update read its snapshot.
+                    valueOf(service.save(current.copy(bonusPower = 7.0)))
+                }
+                current.copy(prefix = "NEW")
             }
-            current.copy(prefix = "NEW")
-        })
+        )
 
         assertEquals(2, attempts)
         assertEquals("NEW", updated.prefix)

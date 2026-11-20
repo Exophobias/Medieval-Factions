@@ -13,10 +13,16 @@ import dev.forkhandles.result4k.Success
 import org.bukkit.Server
 import org.bukkit.event.Event
 import org.bukkit.plugin.PluginManager
-import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
-import org.mockito.Mockito.*
+import org.mockito.Mockito.doAnswer
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
+import org.mockito.Mockito.verify
+import org.mockito.Mockito.`when`
 import java.util.logging.Logger
 
 class MfFactionRivalPolicyTest {

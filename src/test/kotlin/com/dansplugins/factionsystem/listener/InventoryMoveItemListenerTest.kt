@@ -13,10 +13,10 @@ import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.block.Chest
 import org.bukkit.block.DoubleChest
-import org.bukkit.entity.Entity
-import org.bukkit.entity.Item
 import org.bukkit.block.Hopper
 import org.bukkit.configuration.file.FileConfiguration
+import org.bukkit.entity.Entity
+import org.bukkit.entity.Item
 import org.bukkit.event.inventory.InventoryMoveItemEvent
 import org.bukkit.event.inventory.InventoryPickupItemEvent
 import org.bukkit.inventory.BlockInventoryHolder

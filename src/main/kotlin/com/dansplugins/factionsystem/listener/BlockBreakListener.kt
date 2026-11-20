@@ -43,7 +43,8 @@ class BlockBreakListener(private val plugin: MedievalFactions) : Listener {
         // factions.allowBuildingEverywhere lifts territory and wilderness protection for breaking blocks (#1804).
         // Locked blocks stay protected: their owner still has to unlock them, or break them to unlock them.
         if (plugin.config.getBoolean("factions.allowBuildingEverywhere") &&
-            !embassyBoundary.isEmbassy(embassyBoundary.point(event.block))) {
+            !embassyBoundary.isEmbassy(embassyBoundary.point(event.block))
+        ) {
             val lockService = plugin.services.lockService
             if (lockService.getLockedBlock(blockPosition) == null) return
             val mfPlayer = plugin.services.playerService.getPlayer(event.player)

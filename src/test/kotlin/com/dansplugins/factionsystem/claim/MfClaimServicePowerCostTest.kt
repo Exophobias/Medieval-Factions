@@ -7,9 +7,9 @@ import org.bukkit.Server
 import org.bukkit.World
 import org.bukkit.configuration.ConfigurationSection
 import org.bukkit.configuration.file.FileConfiguration
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
@@ -110,6 +110,7 @@ class MfClaimServicePowerCostTest {
 
         assertEquals(0.0, uut.getClaimPowerUsed(factionId))
     }
+
     @Test
     fun weightedClaimsRetainFractionalDemesneBoundaries() {
         `when`(config.getBoolean("factions.demesneCurve.enabled", false)).thenReturn(true)
@@ -134,5 +135,4 @@ class MfClaimServicePowerCostTest {
         assertEquals(Double.POSITIVE_INFINITY, uut.getClaimLimit(factionId, 1.0, overworldId))
         assertTrue(uut.canAllocateClaims(factionId, 0.0, listOf(MfChunkPosition(overworldId, 9, 9))))
     }
-
 }

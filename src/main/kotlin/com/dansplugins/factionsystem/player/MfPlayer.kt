@@ -30,7 +30,9 @@ data class MfPlayer(
 
     fun effectiveMaxPower(plugin: MedievalFactions): Double =
         fixedPower ?: maxPowerOverride ?: MfMaxPower.forPlayer(
-            plugin.config, plugin.servicesOrNull?.factionService?.getFaction(id), id
+            plugin.config,
+            plugin.servicesOrNull?.factionService?.getFaction(id),
+            id
         )
 
     constructor(

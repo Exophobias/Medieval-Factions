@@ -92,16 +92,19 @@ private fun MedievalFactions.drainPowerEdits(key: PowerPlayerKey) {
                 }
             }
         } catch (refused: FixedPowerEditRefused) {
-            server.scheduler.runTask(this, Runnable {
-                val name = change.fallbackPlayer.name ?: language["UnknownPlayer"]
-                val message = if (refused.fixed == null) {
-                    language["CommandPowerClearFixedNotFixed", name]
-                } else {
-                    val amount = DecimalFormat("0.##", DecimalFormatSymbols.getInstance(language.locale)).format(refused.fixed)
-                    language["CommandPowerSetTargetPowerFixed", name, amount]
+            server.scheduler.runTask(
+                this,
+                Runnable {
+                    val name = change.fallbackPlayer.name ?: language["UnknownPlayer"]
+                    val message = if (refused.fixed == null) {
+                        language["CommandPowerClearFixedNotFixed", name]
+                    } else {
+                        val amount = DecimalFormat("0.##", DecimalFormatSymbols.getInstance(language.locale)).format(refused.fixed)
+                        language["CommandPowerSetTargetPowerFixed", name, amount]
+                    }
+                    change.sender.sendMessage("$RED$message")
                 }
-                change.sender.sendMessage("$RED$message")
-            })
+            )
         } catch (exception: Exception) {
             // A failed write must not strand subsequent edits in this player's queue.
             logger.log(Level.SEVERE, "Failed to edit power for ${key.playerId.value}", exception)

@@ -22,8 +22,8 @@ import com.dansplugins.factionsystem.player.MfPlayerId
 import com.dansplugins.factionsystem.relationship.MfFactionRelationshipType
 import com.dansplugins.factionsystem.siege.commitSiegeRepository
 import com.dansplugins.factionsystem.siege.fenceSiegeMutation
-import dev.forkhandles.result4k.Failure
 import com.dansplugins.factionsystem.utils.MfMaterialList
+import dev.forkhandles.result4k.Failure
 import dev.forkhandles.result4k.mapFailure
 import dev.forkhandles.result4k.resultFrom
 import net.md_5.bungee.api.ChatColor
@@ -210,7 +210,8 @@ class MfClaimService @JvmOverloads constructor(
     fun getClaimPowerUsed(factionId: MfFactionId): Double {
         if (getClaimPowerCost(null as String?) == 1.0 &&
             plugin.config.getConfigurationSection("factions.claimPowerCostByWorld")?.getValues(false)
-                .orEmpty().values.all { (it as? Number)?.toDouble() == 1.0 }) {
+                .orEmpty().values.all { (it as? Number)?.toDouble() == 1.0 }
+        ) {
             return getClaimCount(factionId).toDouble()
         }
         return getClaims(factionId).groupingBy { it.worldId }.eachCount().entries

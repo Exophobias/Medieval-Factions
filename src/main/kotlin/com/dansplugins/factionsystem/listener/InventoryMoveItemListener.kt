@@ -2,9 +2,9 @@ package com.dansplugins.factionsystem.listener
 
 import com.dansplugins.factionsystem.MedievalFactions
 import com.dansplugins.factionsystem.area.MfBlockPosition
-import org.bukkit.block.BlockState
 import com.dansplugins.factionsystem.locks.MfLockedBlock
 import org.bukkit.block.Block
+import org.bukkit.block.BlockState
 import org.bukkit.block.Chest
 import org.bukkit.block.DoubleChest
 import org.bukkit.entity.Entity
@@ -13,8 +13,8 @@ import org.bukkit.event.Listener
 import org.bukkit.event.inventory.InventoryMoveItemEvent
 import org.bukkit.event.inventory.InventoryPickupItemEvent
 import org.bukkit.inventory.BlockInventoryHolder
-import org.bukkit.inventory.InventoryHolder
 import org.bukkit.inventory.Inventory
+import org.bukkit.inventory.InventoryHolder
 
 class InventoryMoveItemListener(private val plugin: MedievalFactions) : Listener {
     private val embassyBoundary = EmbassyBoundary(plugin)
@@ -60,8 +60,6 @@ class InventoryMoveItemListener(private val plugin: MedievalFactions) : Listener
         return blocksOf(inventory).mapNotNull { block ->
             lockService.getLockedBlock(MfBlockPosition.fromBukkitBlock(block))
         }
-
-
     }
 
     @EventHandler

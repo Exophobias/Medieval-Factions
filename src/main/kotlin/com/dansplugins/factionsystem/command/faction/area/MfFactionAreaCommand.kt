@@ -3,6 +3,7 @@ package com.dansplugins.factionsystem.command.faction.area
 import com.dansplugins.factionsystem.MedievalFactions
 import com.dansplugins.factionsystem.area.MfBlockPosition
 import com.dansplugins.factionsystem.area.MfCuboidArea
+import com.dansplugins.factionsystem.command.help.NativeCommandHelp
 import com.dansplugins.factionsystem.faction.MfFaction
 import com.dansplugins.factionsystem.lockedarea.MfLockedArea
 import com.dansplugins.factionsystem.player.MfPlayer
@@ -12,7 +13,6 @@ import org.bukkit.ChatColor.AQUA
 import org.bukkit.ChatColor.GRAY
 import org.bukkit.ChatColor.GREEN
 import org.bukkit.ChatColor.RED
-import com.dansplugins.factionsystem.command.help.NativeCommandHelp
 import org.bukkit.command.Command
 import org.bukkit.command.CommandExecutor
 import org.bukkit.command.CommandSender

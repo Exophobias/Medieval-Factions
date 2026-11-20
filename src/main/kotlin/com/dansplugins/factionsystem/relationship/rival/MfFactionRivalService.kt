@@ -1,14 +1,14 @@
 package com.dansplugins.factionsystem.relationship.rival
 
+import com.dansplugins.factionsystem.MedievalFactions
 import com.dansplugins.factionsystem.api.FactionId
 import com.dansplugins.factionsystem.api.event.FactionRelationshipCreateAttemptEvent
 import com.dansplugins.factionsystem.exception.EventCancelledException
 import com.dansplugins.factionsystem.faction.ChildMutationCallbackGuard
-import com.dansplugins.factionsystem.siege.commitSiegeRepository
-import com.dansplugins.factionsystem.MedievalFactions
 import com.dansplugins.factionsystem.faction.MfFactionId
 import com.dansplugins.factionsystem.failure.ServiceFailure
 import com.dansplugins.factionsystem.failure.ServiceFailureType
+import com.dansplugins.factionsystem.siege.commitSiegeRepository
 import dev.forkhandles.result4k.Result4k
 import dev.forkhandles.result4k.mapFailure
 import dev.forkhandles.result4k.resultFrom
@@ -40,8 +40,10 @@ class MfFactionRivalService(private val plugin: MedievalFactions, private val re
         plugin.services.factionRelationshipService.withRelationshipMutation(rival.factionId, rival.targetId) {
             require(exists(rival.factionId) && exists(rival.targetId)) { "Rivalry requires two existing factions" }
             val event = FactionRelationshipCreateAttemptEvent(
-                FactionId(rival.factionId.value), FactionId(rival.targetId.value),
-                FactionId(rival.factionId.value), FactionRelationshipCreateAttemptEvent.Type.RIVAL,
+                FactionId(rival.factionId.value),
+                FactionId(rival.targetId.value),
+                FactionId(rival.factionId.value),
+                FactionRelationshipCreateAttemptEvent.Type.RIVAL,
                 !plugin.server.isPrimaryThread
             )
             ChildMutationCallbackGuard.callEvent(plugin, event)

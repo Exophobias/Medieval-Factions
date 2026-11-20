@@ -1,10 +1,10 @@
 package com.dansplugins.factionsystem.command.power.clearfixed
 
 import com.dansplugins.factionsystem.MedievalFactions
+import com.dansplugins.factionsystem.command.power.FixedPowerPolicy
 import com.dansplugins.factionsystem.command.power.editPowerPlayer
 import com.dansplugins.factionsystem.command.power.knownPowerPlayer
 import com.dansplugins.factionsystem.command.power.powerPlayerSuggestions
-import com.dansplugins.factionsystem.command.power.FixedPowerPolicy
 import org.bukkit.ChatColor.RED
 import org.bukkit.command.Command
 import org.bukkit.command.CommandExecutor

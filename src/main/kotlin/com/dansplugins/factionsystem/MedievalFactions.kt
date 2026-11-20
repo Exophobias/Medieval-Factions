@@ -118,12 +118,12 @@ import com.dansplugins.factionsystem.potion.MfPotionService
 import com.dansplugins.factionsystem.relationship.JooqMfFactionRelationshipRepository
 import com.dansplugins.factionsystem.relationship.MfFactionRelationshipRepository
 import com.dansplugins.factionsystem.relationship.MfFactionRelationshipService
-import com.dansplugins.factionsystem.safety.NomadAddonFence
-import com.dansplugins.factionsystem.safety.NomadAddonFenceListener
 import com.dansplugins.factionsystem.relationship.MfTruceService
 import com.dansplugins.factionsystem.relationship.rival.JooqMfFactionRivalRepository
 import com.dansplugins.factionsystem.relationship.rival.MfFactionRivalRepository
 import com.dansplugins.factionsystem.relationship.rival.MfFactionRivalService
+import com.dansplugins.factionsystem.safety.NomadAddonFence
+import com.dansplugins.factionsystem.safety.NomadAddonFenceListener
 import com.dansplugins.factionsystem.scoreboard.MfPowerScoreboard
 import com.dansplugins.factionsystem.service.Services
 import com.dansplugins.factionsystem.slimefun.MfSlimefunProtectionModule
@@ -155,6 +155,7 @@ import org.flywaydb.core.Flyway
 import org.jooq.DSLContext
 import org.jooq.conf.Settings
 import org.jooq.impl.DSL
+import java.io.File
 import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.time.Duration
@@ -162,7 +163,6 @@ import java.time.Instant
 import java.time.LocalTime
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
-import java.io.File
 import java.util.logging.Level
 import java.util.logging.Level.SEVERE
 import javax.sql.DataSource

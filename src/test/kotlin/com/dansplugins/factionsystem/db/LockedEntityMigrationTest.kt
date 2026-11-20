@@ -1,7 +1,9 @@
 package com.dansplugins.factionsystem.db
 
+import com.dansplugins.factionsystem.failure.OptimisticLockingFailureException
 import com.dansplugins.factionsystem.locks.JooqMfLockRepository
 import com.dansplugins.factionsystem.locks.MfLockedBlockId
+import com.dansplugins.factionsystem.locks.MfLockedEntity
 import com.dansplugins.factionsystem.player.MfPlayerId
 import org.flywaydb.core.Flyway
 import org.h2.jdbcx.JdbcDataSource
@@ -10,10 +12,8 @@ import org.jooq.conf.Settings
 import org.jooq.impl.DSL
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.assertThrows
-import com.dansplugins.factionsystem.failure.OptimisticLockingFailureException
-import com.dansplugins.factionsystem.locks.MfLockedEntity
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -64,14 +64,18 @@ class LockedEntityMigrationTest {
         assertEquals(MfPlayerId(ownerId), lock.playerId)
         assertEquals(listOf(MfPlayerId(accessorId)), lock.accessors)
         assertTrue(locks.getLockedEntities().isEmpty())
-        val entity = locks.upsertLockedEntity(MfLockedEntity(
-            entityId = UUID.randomUUID(), worldId = UUID.fromString(worldId), chunkX = 0, chunkZ = 0,
-            playerId = MfPlayerId(ownerId)
-        ))
+        val entity = locks.upsertLockedEntity(
+            MfLockedEntity(
+                entityId = UUID.randomUUID(),
+                worldId = UUID.fromString(worldId),
+                chunkX = 0,
+                chunkZ = 0,
+                playerId = MfPlayerId(ownerId)
+            )
+        )
         locks.deleteLockedEntity(entity.entityId)
         assertThrows<OptimisticLockingFailureException> { locks.upsertLockedEntity(entity) }
         assertTrue(locks.getLockedEntities().isEmpty())
-
     }
 
     private fun migrate(dataSource: DataSource, target: String) {

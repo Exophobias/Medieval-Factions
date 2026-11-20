@@ -2,11 +2,11 @@ package com.dansplugins.factionsystem.command.power
 
 import com.dansplugins.factionsystem.MedievalFactions
 import com.dansplugins.factionsystem.command.help.NativeCommandHelp
+import com.dansplugins.factionsystem.command.power.clearfixed.MfPowerClearFixedCommand
 import com.dansplugins.factionsystem.command.power.fill.MfPowerFillCommand
 import com.dansplugins.factionsystem.command.power.set.MfPowerSetCommand
-import com.dansplugins.factionsystem.command.power.setmax.MfPowerSetMaxCommand
-import com.dansplugins.factionsystem.command.power.clearfixed.MfPowerClearFixedCommand
 import com.dansplugins.factionsystem.command.power.setfixed.MfPowerSetFixedCommand
+import com.dansplugins.factionsystem.command.power.setmax.MfPowerSetMaxCommand
 import org.bukkit.command.Command
 import org.bukkit.command.CommandExecutor
 import org.bukkit.command.CommandSender
