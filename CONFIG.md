@@ -31,7 +31,7 @@ This document provides detailed information about all configuration options avai
 ## Configuration Schema and Upgrades
 
 `config-version` is the operator-configuration schema, independent of the plugin/JAR `version` and
-the Flyway database schema. The supported schema is currently `7`. A valid MF5-era `config.yml`
+the Flyway database schema. The supported schema is currently `9`. A valid MF5-era `config.yml`
 without the marker is schema 0 and is upgraded automatically: Medieval Factions rebuilds it in the
 latest bundled order, overlays explicit operator values and credentials, and retains unknown
 extension keys after the known keys in their nearest section. The schema is intentionally open so
@@ -54,7 +54,7 @@ partial in-place reload of database, language, listener, and scheduler settings.
 ### `config-version`
 **Type:** Plain, unquoted integer
 
-**Default:** `5`
+**Default:** `9`
 
 **Description:** Configuration schema used for safe automatic upgrades. Do not set it to the plugin version.
 
@@ -671,6 +671,7 @@ flowchart TD
 **Description:** When `true`, a player who dies respawns at their faction's home instead of the world spawn. Leaving the End is not affected. A bed or respawn anchor still takes priority, and players whose faction has no home (or whose home is in an unloaded world) respawn as usual.  
 **Values:** `true` or `false`  
 **Respawn-only homes:** the respawn does not check `mf.home` or the faction's `GO_HOME` role permission. To make dying the only way to reach the faction home, turn this on and take `mf.home` away from players in your permissions plugin, which blocks `/f home`. Use `mf.home` rather than `GO_HOME`, because each faction's owner controls its own role permissions.
+**EssentialsX Spawn:** EssentialsX Spawn sets the respawn location too, and with its default `respawn-listener-priority: high` (in `plugins/Essentials/config.yml`) it does so after Medieval Factions, so players respawn at the EssentialsX spawn instead. Set `respawn-listener-priority` to `none` (or `lowest`) to let the faction home apply. When this option is on, Medieval Factions logs a warning at startup if EssentialsX Spawn is installed with any other value.
 
 
 ### `factions.factionHomeCooldownMinutes`
@@ -678,6 +679,13 @@ flowchart TD
 **Default:** `30`
 **Description:** Per-player cooldown after a successful `/f home` teleport. A cancelled or failed teleport does not start the cooldown.
 **Range:** `0` (disabled) to `2147483647` minutes
+
+### `factions.clearHomeOnChunkLoss`
+**Type:** Boolean
+**Default:** `false`
+**Description:** When `true`, a faction's home is removed as soon as the faction stops holding the chunk the home is in: the chunk is unclaimed (one chunk, by radius, by autounclaim or with `/f unclaimall`) or claimed by another faction, for example in a war. Members are told the home was removed, and offline members get the message as a notification. The faction can set a new home with `/f sethome` in land it still holds. When `false`, the home stays where it was set, even in land the faction no longer holds. Disbanding a faction is not affected.
+**Values:** `true` or `false`
+**Why turn it on:** with `factions.respawnAtFactionHome` on, a faction that has lost the land around its home can otherwise keep respawning inside territory another faction has taken.
 
 ### `factions.maxMembers`
 **Type:** Integer

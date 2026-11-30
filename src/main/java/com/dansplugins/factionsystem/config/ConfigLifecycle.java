@@ -64,7 +64,7 @@ import java.util.regex.Pattern;
 public final class ConfigLifecycle {
 
     public static final String VERSION_KEY = "config-version";
-    public static final int CURRENT_VERSION = 8;
+    public static final int CURRENT_VERSION = 9;
     private static final String OLD_DPC_URL = "https://dansplugins.com/api/v1/factions";
     private static final String CURRENT_DPC_URL = "https://api.dansplugins.com/api/v1/factions";
     private static final Pattern DECIMAL_INTEGER = Pattern.compile("0|[1-9][0-9]*");
@@ -253,7 +253,8 @@ public final class ConfigLifecycle {
                     case 4 -> migrateFourToFive(sourceYaml, schemaFiveTemplate(bundledYaml));
                     case 5 -> migrateFiveToSix(sourceYaml, priorSchemaTemplate(bundledYaml, 6));
                     case 6 -> migrateSixToSeven(sourceYaml, priorSchemaTemplate(bundledYaml, 7));
-                    case 7 -> canonicalize(sourceYaml, bundledYaml);
+                    case 7 -> canonicalize(sourceYaml, priorSchemaTemplate(bundledYaml, 8));
+                    case 8 -> canonicalize(sourceYaml, bundledYaml);
                     default -> null;
                 };
             } catch (RuntimeException failure) {
@@ -476,6 +477,9 @@ public final class ConfigLifecycle {
         Node factions = factionsIndex < 0 ? null
                 : unwrap(mapping.getValue().get(factionsIndex).getValueNode());
         if (factions instanceof MappingNode factionMapping) {
+            if (version < 9) {
+                removeTemplateKey(factionMapping, "clearHomeOnChunkLoss");
+            }
             if (version < 8) {
                 for (String key : List.of("leaderZeroPowerDisbandsFaction", "minimumRivalryHours", "allowHopperTransfersBetweenSameOwnerLocks", "allowBuildingEverywhere", "preventPortalGenerationInClaims", "claimPowerCost", "claimPowerCostByWorld", "blockedClaimChunks", "maxClaimDistance", "preventConqueringSurroundedChunks", "truceDurationMinutes", "respawnAtFactionHome", "forcedFlags")) removeTemplateKey(factionMapping, key);
             }

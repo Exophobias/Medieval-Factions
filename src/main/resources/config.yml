@@ -1,5 +1,5 @@
 # Independent operator-configuration schema. Do not change this to the plugin/JAR version.
-config-version: 8
+config-version: 9
 version: @version@
 language: en-US
 storage:
@@ -135,6 +135,7 @@ factions:
   factionHomeTeleportDelay: 5
   factionHomeCooldownMinutes: 30 # Per-player cooldown after a successful /f home teleport. 0 disables it.
   respawnAtFactionHome: false # When true, players without a bed or respawn anchor respawn at their faction home, if it is set.
+  clearHomeOnChunkLoss: false # When true, a faction's home is removed when the faction stops holding the chunk it is in (unclaimed, or taken by another faction).
   maxMembers: -1
   claimFillMaxChunks: 100
   claimFillMaxDepth: 50

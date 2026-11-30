@@ -9,6 +9,7 @@ import com.dansplugins.factionsystem.api.event.FactionUnclaimAllAttemptEvent
 import com.dansplugins.factionsystem.api.event.FactionUnclaimAttemptEvent
 import com.dansplugins.factionsystem.api.impl.ApiClaimEventBridge
 import com.dansplugins.factionsystem.area.MfChunkPosition
+import com.dansplugins.factionsystem.area.MfPosition
 import com.dansplugins.factionsystem.event.faction.FactionClaimEvent
 import com.dansplugins.factionsystem.event.faction.FactionUnclaimEvent
 import com.dansplugins.factionsystem.exception.EventCancelledException
@@ -531,6 +532,9 @@ class MfClaimService @JvmOverloads constructor(
                     plugin.logger.severe("Could not record conquered embassy: ${embassyOutcome.reason.message}")
                 }
             }
+            if (previousClaim != null && previousClaim.factionId != result.factionId) {
+                clearHomeIfInLostChunks(previousClaim.factionId, listOf(previousClaim))
+            }
             // The one place in MF where the outgoing and incoming owners of a chunk are both known, and
             // the write has already succeeded. The stable API's ClaimOwnerChangedEvent needs both, and
             // MF's own FactionClaimEvent above carries neither the old owner nor a guarantee that the
@@ -615,6 +619,9 @@ class MfClaimService @JvmOverloads constructor(
                 if (removed != null) unindexClaim(removed)
                 deleted to removed
             }
+            if (removedClaim != null) {
+                clearHomeIfInLostChunks(removedClaim.factionId, listOf(removedClaim))
+            }
             // Land returning to wilderness is an ownership change like any other, so the API reports it
             // here too. FactionUnclaimedChunkEvent already covers "faction X gave up a chunk"; this
             // covers the same moment in the shape a consumer tracking tenancy wants, with a null new
@@ -685,11 +692,11 @@ class MfClaimService @JvmOverloads constructor(
             )
             ChildMutationCallbackGuard.callEvent(plugin, apiEvent)
             if (apiEvent.isCancelled) throw EventCancelledException("Bulk unclaim refused by a plugin")
-            val result = plugin.services.embassyService.withAllClaimsRelease(factionId) {
+            val (result, removed) = plugin.services.embassyService.withAllClaimsRelease(factionId) {
                 val deleted = plugin.commitSiegeRepository { repository.deleteAll(factionId) }
-                evictAllClaimsLocked(factionId)
-                deleted
+                deleted to evictAllClaimsLocked(factionId)
             }
+            clearHomeIfInLostChunks(factionId, removed)
             return@resultFrom result
         }.mapFailure { exception ->
             ServiceFailure(exception.toServiceFailureType(), "Service error: ${exception.message}", exception)
@@ -698,13 +705,11 @@ class MfClaimService @JvmOverloads constructor(
     }
 
     /** Mirror a successful database cascade without issuing another delete. */
-    internal fun evictAllClaims(factionId: MfFactionId) = plugin.fenceSiegeMutation {
-        mutationLock.withLock {
-        evictAllClaimsLocked(factionId)
-    }
+    internal fun evictAllClaims(factionId: MfFactionId) {
+        plugin.fenceSiegeMutation { mutationLock.withLock { evictAllClaimsLocked(factionId) } }
     }
 
-    private fun evictAllClaimsLocked(factionId: MfFactionId) {
+    private fun evictAllClaimsLocked(factionId: MfFactionId): List<MfClaimedChunk> {
         val claimsToDelete = claimsByKey.entries
             .filter { it.value.factionId == factionId }
             .sortedWith(compareBy({ it.value.worldId.toString() }, { it.value.x }, { it.value.z }))
@@ -719,7 +724,38 @@ class MfClaimService @JvmOverloads constructor(
         // The database removes mf_locked_block rows through the claim foreign-key cascade. Mirror
         // that in memory with one lock-cache pass, rather than one full scan per deleted chunk.
         lockService.unloadLockedBlocks(removed)
+        return removed
     }
+
+    private fun clearHomeIfInLostChunks(factionId: MfFactionId, lostChunks: List<MfClaimedChunk>) {
+        if (lostChunks.isEmpty() || !plugin.config.getBoolean("factions.clearHomeOnChunkLoss", false)) return
+        // The claim write has already committed. A failed home write or notification must not
+        // report that the land mutation failed or suppress its normal owner-change publication.
+        val updated = try {
+            plugin.services.factionService.clearHomeAfterClaimLoss(factionId) { home ->
+                lostChunks.any { it.contains(home) }
+            }
+        } catch (failure: Exception) {
+            plugin.logger.warning("Could not clear the home of faction ${factionId.value} after claim loss (${failure.javaClass.simpleName})")
+            return
+        } ?: return
+        try {
+            plugin.server.scheduler.runTask(
+                plugin,
+                Runnable {
+                    updated.sendMessage(
+                        plugin.language["FactionHomeClearedOnChunkLossNotificationTitle"],
+                        plugin.language["FactionHomeClearedOnChunkLossNotificationBody"]
+                    )
+                }
+            )
+        } catch (failure: Exception) {
+            plugin.logger.warning("Could not schedule the home-loss notification for faction ${factionId.value} (${failure.javaClass.simpleName})")
+        }
+    }
+
+    private fun MfClaimedChunk.contains(position: MfPosition): Boolean =
+        worldId == position.worldId && x == floor(position.x / 16).toInt() && z == floor(position.z / 16).toInt()
 
     /** Fence new claim writes before a faction's parent row is cascade-deleted. */
     internal fun blockFactionDeletion(factionId: MfFactionId) = plugin.fenceSiegeMutation {

@@ -185,6 +185,24 @@ class MfFactionService(private val plugin: MedievalFactions, private val reposit
         }
     }
 
+    /**
+     * Clear only a current home in the lost portion of a claim mutation. The caller holds the
+     * claim mutation lock. This narrow write holds the faction commit lock and invokes no
+     * succession, membership or third-party callbacks while land is locked.
+     */
+    @JvmName("clearHomeAfterClaimLoss")
+    internal fun clearHomeAfterClaimLoss(
+        factionId: MfFactionId,
+        containsHome: (MfPosition) -> Boolean
+    ): MfFaction? = withCommitLocks(listOf(factionId)) {
+        if (factionId in deletingFactions) return@withCommitLocks null
+        val faction = getFaction(factionId) ?: return@withCommitLocks null
+        if (faction.home?.let(containsHome) != true) return@withCommitLocks null
+        val updated = plugin.commitSiegeRepository { repository.upsert(faction.copy(home = null)) }
+        factionCacheLock.write { factionsById[factionId] = updated }
+        updated
+    }
+
     private fun notFound(factionId: MfFactionId): Result4k<MfFaction, ServiceFailure> {
         val message = "Faction not found: ${factionId.value}"
         return Failure(ServiceFailure(NOT_FOUND, message, NoSuchElementException(message)))

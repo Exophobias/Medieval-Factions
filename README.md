@@ -1,11 +1,17 @@
-> Patriam integration through upstream `923a0465` (source `11.0.1-SNAPSHOT`). The retained
+> Patriam integration through upstream `b413d6a8` (source `11.2.1-SNAPSHOT`). The retained
 > `5.9.0-patriam.1-SNAPSHOT` Maven/API coordinate is a compatibility identity, not the upstream
-> source release. Shipping plugin is `5.9.0-patriam.9-SNAPSHOT`; `/f version` and update notices use separate source metadata.
+> source release. Shipping plugin is `5.9.0-patriam.10-SNAPSHOT`; `/f version` and update notices use separate source metadata.
 > Existing strict migrations and disabled-default trace 0.2 remain authoritative: upstream shared
-> trace tags/install IDs are excluded. Configuration advances to 8; new database migrations are V911–V916.
+> trace tags/install IDs are excluded. Schema 9 adds disabled-by-default home clearing. The existing database migrations through V916 are unchanged.
 > World claim costs use Patriam's existing demesne curve, and the persistent home cooldown in minutes
 > remains the sole cooldown. Native siege fences, durable succession, embassy protection and the
 > stable consumer API remain authoritative when upstream implementations overlap them.
+> The optional home clear follows committed claim removal or transfer. It serializes with other
+> faction saves, changes only the current matching home, and schedules player notifications
+> separately. Disbanding keeps the atomic parent-first cascade. Existing strict YAML admission
+> still rejects invalid configs before opening storage. The respawn priority fix and read-only
+> EssentialsX Spawn warning apply to opt-in faction-home respawns. See the claim, faction,
+> relationship, config, and respawn regression suites.
 
 # Medieval Factions
 
@@ -25,7 +31,7 @@
 > Operator configuration uses an independent top-level `config-version`. Existing MF5-era files
 > without it are schema 0 and are upgraded automatically from the current bundled template, so new
 > defaults keep their documented positions while explicit values, credentials, and extension keys
-> are retained. Schema 8 adds the upstream 11 gameplay options, preserving disabled/legacy defaults. No migration backup is
+> are retained. Schema 8 added the upstream 11 gameplay options. Schema 9 adds `factions.clearHomeOnChunkLoss` with a default of `false`. No migration backup is
 > created. Ambiguous/future schemas and YAML nulls block startup before the database is opened.
 > Automatic MF4 conversion is blocked because its historical importer creates a backup.
 >
