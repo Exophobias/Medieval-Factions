@@ -1,6 +1,6 @@
-> Patriam integration through upstream `b413d6a8` (source `11.2.1-SNAPSHOT`). The retained
+> Patriam integration through upstream `db93310d` (source `11.3.1-SNAPSHOT`). The retained
 > `5.9.0-patriam.1-SNAPSHOT` Maven/API coordinate is a compatibility identity, not the upstream
-> source release. Shipping plugin is `5.9.0-patriam.10-SNAPSHOT`; `/f version` and update notices use separate source metadata.
+> source release. Shipping plugin is `5.9.0-patriam.11-SNAPSHOT`; `/f version` and update notices use separate source metadata.
 > Existing strict migrations and disabled-default trace 0.2 remain authoritative: upstream shared
 > trace tags/install IDs are excluded. Schema 9 adds disabled-by-default home clearing. The existing database migrations through V916 are unchanged.
 > World claim costs use Patriam's existing demesne curve, and the persistent home cooldown in minutes
@@ -12,6 +12,10 @@
 > still rejects invalid configs before opening storage. The respawn priority fix and read-only
 > EssentialsX Spawn warning apply to opt-in faction-home respawns. See the claim, faction,
 > relationship, config, and respawn regression suites.
+> December 5: ordinary `/f role set` now requires `SET_MEMBER_ROLE` for both the member's
+> current role and the destination role. Explicit `mf.force.role`, bypass, the command's server
+> permission, and target-membership checks retain their existing behavior. Added upstream role
+> persistence and duel tests are adapted to Patriam mutation fences; no config or data schema changes.
 
 # Medieval Factions
 

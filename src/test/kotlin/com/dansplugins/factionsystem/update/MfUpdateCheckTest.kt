@@ -14,8 +14,8 @@ class MfUpdateCheckTest {
     @Test
     fun integratedForkUsesUpstreamSourceVersionForNotices() {
         val source = MfUpstreamSourceVersion.current()
-        val integratedRelease = MfLatestRelease("v11.2.0", "https://github.com/Dans-Plugins/Medieval-Factions/releases/tag/v11.2.0")
-        assertEquals("11.2.1-SNAPSHOT", source)
+        val integratedRelease = MfLatestRelease("v11.3.0", "https://github.com/Dans-Plugins/Medieval-Factions/releases/tag/v11.3.0")
+        assertEquals("11.3.1-SNAPSHOT", source)
         assertNull(MfUpdateCheck.noticeFor(source, integratedRelease))
     }
 
