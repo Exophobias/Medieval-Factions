@@ -2,7 +2,7 @@
 
 > **Patriam fork:** first read `../AGENTS.md` and the coordination workspace it identifies.
 > Its preservation, release, testing, configuration and no-backup policies take precedence over
-> the upstream guidance below. This fork targets Minecraft 26.3 on Java 25; consult the fork
+> the upstream guidance below. This fork targets Minecraft 26.3 and 26.4 on Java 25; consult the fork
 > header in `README.md` and `build.gradle` for its source version and stable consumer API identity.
 > Use the shared current handoff and build lock before editing or building.
 

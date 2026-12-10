@@ -39,7 +39,7 @@
 > created. Ambiguous/future schemas and YAML nulls block startup before the database is opened.
 > Automatic MF4 conversion is blocked because its historical importer creates a backup.
 >
-> This fork supports Minecraft 26.3 and requires Java 25 or newer.
+> This fork targets Minecraft 26.3 and 26.4 and requires Java 25 or newer.
 >
 > Before the separate PatriamNomads addon records its first adopted faction, it durably arms
 > `plugins/MedievalFactions/nomad-addon-required.marker`. Future MF startups stop the server if
@@ -80,7 +80,7 @@ The development of the fifth major version of MF was led by [alyphen](https://gi
 4) (Optional) Configure your preferred storage backend in `config.yml` (database or JSON).
 
 ### Supported Minecraft Versions
-This Patriam fork targets **Paper 26.3 with Java 25**, as listed in [`minecraft-versions.json`](minecraft-versions.json). Its shipping test/build gate uses that API; upstream support for older Minecraft versions does not apply to this fork.
+This Patriam fork targets **Paper 26.3 and 26.4 with Java 25**, as listed in [`minecraft-versions.json`](minecraft-versions.json). Its shipping test/build gate checks each target API; upstream support for older Minecraft versions does not apply to this fork.
 
 ### Storage Options
 Medieval Factions supports two data storage backends:

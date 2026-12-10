@@ -111,6 +111,10 @@ jobs:
         if: needs.changes.outputs.docs_only != 'true'
         run: ./gradlew -PminecraftVersion=26.3 test shadowJar verifyMinecraftApi
 
+      - name: Test and package Paper 26.4 compatibility
+        if: needs.changes.outputs.docs_only != 'true'
+        run: ./gradlew -PminecraftVersion=26.4 test shadowJar verifyMinecraftApi
+
       # Use the upstream bytecode/member checker for this fork's declared target.
       - name: Check Bukkit API use against every supported Minecraft version
         if: needs.changes.outputs.docs_only != 'true'
