@@ -31,6 +31,15 @@ The main faction command can be accessed using any of the following aliases:
 - `/f`
 - `/fraktion` (German)
 
+Some `/f` subcommands also have shorter or alternative names:
+- `/f ba` - same as `/f breakalliance`
+- `/f dw` - same as `/f declarewar`
+- `/f mp` - same as `/f makepeace`
+- `/f vassalise` and `/f declinevassalisation` - British spellings of `/f vassalize` and `/f declinevassalization`
+- `/f flags` - same as `/f flag`
+- `/f rename [name]` - same as `/f set name [name]`
+- `/f dev` - developer commands, only available when `dev.enableDevCommands` is `true` in `config.yml` (default: `false`)
+
 ## General Commands
 
 ### `/faction help` or `/f help`
@@ -475,7 +484,7 @@ Rivals are stored apart from alliances, wars and vassalage (table `mf_faction_ri
 **Permission:** `mf.role.rename` (default: true)  
 **Description:** Renames a role in your faction.  
 **Usage:** `/f role rename Guard Protector`  
-**Notes:** Renaming a role to `Owner` (in any case) follows the same rule as `/f role create`: the renamer's role must be able to modify every role in the faction. Renaming the Owner role to something else means it is no longer treated as the Owner role, so it stops receiving add-on permissions automatically and `/f admin setleader` creates a new Owner role.
+**Notes:** Renaming a role to `Owner` (in any case) follows the same rule as `/f role create`: the renamer's role must be able to modify every role in the faction. The Patriam command `/f admin setleader` identifies the top role by its authority even after a rename.
 
 ### `/faction role move [name] [up|down]` or `/f role move [name] [up|down]`
 **Permission:** `mf.role.move` (default: true)  
@@ -594,7 +603,7 @@ Armour stands and item frames are identified by entity id instead of coordinates
 - `/accessors remove entity [entity id] (player)`
 
 ### `/accessors list`
-**Permission:** `mf.accessors.list` (default: true)
+**Permission:** `mf.accessors.list` or `mf.checkaccess` (default: true for `mf.accessors.list`, op for `mf.checkaccess`)
 **Aliases:** `/accessoren list`, `/accesseurs list`
 **Description:** Right-click on a locked block to view who can access it.
 **Usage:** `/accessors list`
@@ -760,7 +769,10 @@ Power edits work for online and known offline players. Setting or filling curren
 ### `/faction admin setleader <player> <faction>` or `/f admin setleader <player> <faction>`
 **Permission:** both `mf.admin` and `mf.admin.setleader` (default: op)
 
-**Description:** Sets a player as the leader of a faction.
+**Description:** Records the primary owner and assigns the highest authority role. A current member
+is promoted in place, even in a full faction. A factionless player can join if space permits.
+A player in a different faction must leave first. If the top role is missing, the command
+recreates it from the default template and reports that recovery to the sender and server log.
 **Usage:** `/f admin setleader PlayerName FactionName`
 
 ### `/faction addmember <player> <faction>` or `/f addmember <player> <faction>`
@@ -851,6 +863,7 @@ The `mf.admin` permission grants access to all admin commands including:
 - `mf.approve` - Approve/deny pending faction actions
 - `mf.dpc` - Manage DPC community API settings
 - `mf.addons` - List known add-ons and which are installed
+- `mf.updatenotice` - Receive the update notice on join
 
 ### Force Permissions
 The `mf.force.*` nodes (all `default: op`) do not add new commands — each one changes the behavior of an existing command or listener. They are documented with the command they affect; this table is an index.

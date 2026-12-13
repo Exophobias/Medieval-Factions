@@ -171,6 +171,47 @@ class NativeCommandHelpHandlersTest {
         clear(); run(law, "help"); assertEquals(1, rows().size); assertTrue(rows().first().startsWith("/f law add"))
     }
 
+    @Test fun lawRemovalNeedsBothNodesForHelpTabsAndExecution() {
+        val law = MfFactionLawCommand(plugin)
+        for (node in listOf("mf.removelaw", "mf.law.remove")) {
+            permissions.clear()
+            permissions += node
+            clear()
+            run(law, "help")
+            assertTrue(rows().isEmpty())
+            assertFalse("remove" in law.onTabComplete(sender, command, "f", arrayOf("")))
+            clear()
+            run(law, "remove", "1")
+            assertTrue(text.single().contains("NoPermission"))
+        }
+        permissions += "mf.removelaw"
+        clear()
+        run(law, "help")
+        assertTrue(rows().single().startsWith("/f law remove "))
+        assertTrue("remove" in law.onTabComplete(sender, command, "f", arrayOf("")))
+        clear()
+        run(law, "remove", "1")
+        assertTrue(text.single().contains("NotAPlayer"))
+    }
+
+    @Test fun accessorListAcceptsEitherLeafAndDeniesAliasesWithoutOne() {
+        val accessors = MfAccessorsCommand(plugin)
+        run(accessors, "ls")
+        assertTrue(text.single().contains("NoPermission"))
+        assertFalse("list" in accessors.onTabComplete(sender, command, "accessors", arrayOf("")))
+        for (node in listOf("mf.accessors.list", "mf.checkaccess")) {
+            permissions.clear()
+            permissions += node
+            clear()
+            run(accessors, "help")
+            assertTrue(rows().any { it.startsWith("/accessors list ") })
+            assertTrue("list" in accessors.onTabComplete(sender, command, "accessors", arrayOf("")))
+            clear()
+            run(accessors, "ls")
+            assertTrue(text.single().contains("NotAPlayer"))
+        }
+    }
+
     @Test fun targetDisplayNameFlagRequiresBothActualStaffNodesBeforeFactionLookup() {
         val handler = MfFactionSetDisplayNameCommand(plugin)
         permissions += "mf.displayname"

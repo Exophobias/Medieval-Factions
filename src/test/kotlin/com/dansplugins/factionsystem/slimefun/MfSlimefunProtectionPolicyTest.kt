@@ -13,16 +13,21 @@ import com.dansplugins.factionsystem.player.MfPlayer
 import com.dansplugins.factionsystem.player.MfPlayerId
 import com.dansplugins.factionsystem.player.MfPlayerService
 import com.dansplugins.factionsystem.service.Services
+import com.dansplugins.factionsystem.utils.MfServerVersion
 import io.github.thebusybiscuit.slimefun4.libraries.dough.protection.Interaction
 import io.github.thebusybiscuit.slimefun4.libraries.dough.protection.ProtectionModule
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.OfflinePlayer
+import org.bukkit.Server
 import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.block.data.BlockData
 import org.bukkit.block.data.type.Door
 import org.bukkit.configuration.file.FileConfiguration
+import org.bukkit.entity.Animals
+import org.bukkit.entity.ItemFrame
+import org.bukkit.entity.Monster
 import org.bukkit.entity.Player
 import org.bukkit.plugin.Plugin
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -66,6 +71,9 @@ class MfSlimefunProtectionPolicyTest {
     @BeforeEach
     fun setUp() {
         plugin = mock(MedievalFactions::class.java)
+        val server = mock(Server::class.java)
+        `when`(plugin.server).thenReturn(server)
+        `when`(server.isPrimaryThread).thenReturn(true)
         config = mock(FileConfiguration::class.java)
         `when`(plugin.config).thenReturn(config)
         `when`(config.getBoolean("slimefun.protection.enabled")).thenReturn(true)
@@ -158,6 +166,37 @@ class MfSlimefunProtectionPolicyTest {
 
         `when`(claimFaction.flags).thenReturn(MfFlagValues(plugin, mapOf("enableMobProtection" to false)))
         assertTrue(uut.isAllowed(offlinePlayer, location, MfSlimefunAction.ATTACK_ENTITY))
+    }
+
+    @Test
+    fun attackingAHostileMobIsNotRestrictedByMobProtection() {
+        // enableMobProtection protects non-hostile mobs only, as EntityDamageByEntityListener applies it
+        val previous = MfServerVersion.versionProvider
+        try {
+            for (version in listOf("1.18.2", "26.3", "26.4")) {
+                MfServerVersion.versionProvider = { version }
+                MfServerVersion.resetForTesting()
+                val hostile = mock(Monster::class.java)
+                val passive = mock(Animals::class.java)
+                val frame = mock(ItemFrame::class.java)
+                `when`(world.getNearbyEntities(location, 0.5, 1.0, 0.5)).thenReturn(listOf(hostile))
+                assertTrue(uut.isAllowed(offlinePlayer, location, MfSlimefunAction.ATTACK_ENTITY))
+                for (targets in listOf(listOf(passive), listOf(hostile, passive), listOf(hostile, frame), emptyList())) {
+                    `when`(world.getNearbyEntities(location, 0.5, 1.0, 0.5)).thenReturn(targets)
+                    assertFalse(uut.isAllowed(offlinePlayer, location, MfSlimefunAction.ATTACK_ENTITY))
+                }
+            }
+        } finally {
+            MfServerVersion.versionProvider = previous
+            MfServerVersion.resetForTesting()
+        }
+    }
+
+    @Test
+    fun asynchronousMobCheckKeepsClaimProtectionWithoutScanningEntities() {
+        `when`(plugin.server.isPrimaryThread).thenReturn(false)
+        assertFalse(uut.isAllowed(offlinePlayer, location, MfSlimefunAction.ATTACK_ENTITY))
+        verify(world, never()).getNearbyEntities(location, 0.5, 1.0, 0.5)
     }
 
     @Test

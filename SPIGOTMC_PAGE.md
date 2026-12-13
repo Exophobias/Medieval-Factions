@@ -80,7 +80,7 @@ The development of the fifth major version of MF was led by [alyphen](https://gi
 4. Configure the plugin in `plugins/MedievalFactions/config.yml` (optional)
 
 ### Requirements
-- **Minecraft Version:** 26.2
+- **Minecraft Version:** 26.3 and 26.4
 - **Server Software:** Spigot, Paper, or any Spigot-based server
 - **Java Version:** Java 25 or higher
 
@@ -116,7 +116,7 @@ Medieval Factions has comprehensive documentation available on GitHub:
 - **[Placeholders](https://github.com/Dans-Plugins/Medieval-Factions/wiki/Placeholders)** - PlaceholderAPI integration
 
 ### Developer Resources
-- **[External API Documentation](https://github.com/Dans-Plugins/Medieval-Factions/wiki/External-API-Documentation)** - For creating add-ons
+- **[REST API Usage Guide](https://github.com/Dans-Plugins/Medieval-Factions/blob/main/API_USAGE.md)** - The opt-in HTTP API for integrating other plugins and tools
 - **[Developer Notes](https://github.com/Dans-Plugins/Medieval-Factions/wiki/Developer-Notes)** - Technical documentation
 - **[Contributing Guide](https://github.com/Dans-Plugins/Medieval-Factions/blob/main/CONTRIBUTING.md)** - How to contribute to the project
 
@@ -136,7 +136,7 @@ Medieval Factions has comprehensive documentation available on GitHub:
 /f claim
 ```
 Stand in a chunk and run this command to claim it. You can also use:
-- `/f claim 2` - Claim in a 2-chunk radius (5x5 area)
+- `/f claim 2` - Claim a circle of radius 2 chunks (13 chunks)
 - `/f claim auto` - Toggle auto-claiming as you walk
 
 **3. Set Your Faction Home**
@@ -224,14 +224,14 @@ Medieval Factions is perfect for:
 
 ### For Developers
 - **Creating Add-ons:** Use [FactionsBridge](https://www.spigotmc.org/resources/factionsbridge.89716/) for cross-plugin compatibility
-- **External API:** [API Documentation](https://github.com/Dans-Plugins/Medieval-Factions/wiki/External-API-Documentation)
+- **REST API:** [REST API Usage Guide](https://github.com/Dans-Plugins/Medieval-Factions/blob/main/API_USAGE.md) (opt-in, off by default)
 - **Contributing:** [Contribution Guidelines](https://github.com/Dans-Plugins/Medieval-Factions/blob/main/CONTRIBUTING.md)
 
 ---
 
 ## 🌐 Language
 
-Medieval Factions ships with English (en-US) only. Additional locales can be supplied by dropping
+This fork ships with an English fallback bundle (`lang.properties`). Additional locales can be supplied by dropping
 your own `lang_xx_XX.properties` file into the plugin's `lang/` folder.
 
 Set the language in `config.yml`:

@@ -1,6 +1,6 @@
-> Patriam integration through upstream `db93310d` (source `11.3.1-SNAPSHOT`). The retained
+> Patriam integration through upstream `919dfc6b` (source `11.4.1-SNAPSHOT`). The retained
 > `5.9.0-patriam.1-SNAPSHOT` Maven/API coordinate is a compatibility identity, not the upstream
-> source release. Shipping plugin is `5.9.0-patriam.11-SNAPSHOT`; `/f version` and update notices use separate source metadata.
+> source release. Shipping plugin is `5.9.0-patriam.12-SNAPSHOT`; `/f version` and update notices use separate source metadata.
 > Existing strict migrations and disabled-default trace 0.2 remain authoritative: upstream shared
 > trace tags/install IDs are excluded. Schema 9 adds disabled-by-default home clearing. The existing database migrations through V916 are unchanged.
 > World claim costs use Patriam's existing demesne curve, and the persistent home cooldown in minutes
@@ -16,6 +16,15 @@
 > current role and the destination role. Explicit `mf.force.role`, bypass, the command's server
 > permission, and target-membership checks retain their existing behavior. Added upstream role
 > persistence and duel tests are adapted to Patriam mutation fences; no config or data schema changes.
+
+> December 13, 2026. The law remove button and command share the two-node check and retain
+> faction role checks. `mf.checkaccess` remains an alternative to `mf.accessors.list` with an
+> explicit operator default. `MfDuelService` keeps the fixture guard and serializes writes so
+> readers see one committed invite per direction, even during overlapping saves. Slimefun
+> skips the territory check only for unambiguous hostile mob targets on the main thread.
+> The placeholder tests retain real flags, display names, canonical lookups and effective power.
+> Upstream #2255 documents the ordinary break-alliance path. A failed directional delete
+> can still produce a partial result and a success message, as recorded in the command test.
 
 # Medieval Factions
 

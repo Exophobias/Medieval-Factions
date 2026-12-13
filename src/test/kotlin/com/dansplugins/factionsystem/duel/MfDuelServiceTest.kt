@@ -208,11 +208,10 @@ class MfDuelServiceTest {
         assertNull(service.getInvite(alice, bob))
     }
 
-    // Characterizes Dans-Plugins/Medieval-Factions#2235: both repositories store one row per
-    // inviter/invitee pair, but the service cache appends a second copy, so getInvite's
-    // singleOrNull returns null. Update these assertions when #2235 is fixed.
+    // Dans-Plugins/Medieval-Factions#2235: both repositories store one row per inviter/invitee pair,
+    // so saving the same pair twice must leave one cached invite that getInvite can still find.
     @Test
-    fun saveInviteTwiceForSamePairHidesInviteFromGetInvite_issue2235() {
+    fun saveInviteTwiceForSamePairKeepsOneCachedInvite_issue2235() {
         val invite = MfDuelInvite(alice, bob)
         `when`(duelInviteRepo.upsert(invite)).thenReturn(invite)
         val service = service()
@@ -220,8 +219,38 @@ class MfDuelServiceTest {
         service.save(invite)
         service.save(invite)
 
-        assertNull(service.getInvite(alice, bob))
-        assertEquals(listOf(invite, invite), service.getInvitesByInvitee(bob))
+        assertEquals(invite, service.getInvite(alice, bob))
+        assertEquals(listOf(invite), service.getInvitesByInvitee(bob))
+        assertEquals(listOf(invite), service.getInvitesByInviter(alice))
+    }
+
+    @Test
+    fun saveInviteForSamePairAfterLoadReplacesTheLoadedCopy() {
+        val loaded = MfDuelInvite(alice, bob)
+        val other = MfDuelInvite(alice, carol)
+        `when`(duelInviteRepo.getInvites()).thenReturn(listOf(loaded, other))
+        val resaved = MfDuelInvite(alice, bob)
+        `when`(duelInviteRepo.upsert(resaved)).thenReturn(resaved)
+        val service = service()
+
+        service.save(resaved)
+
+        assertEquals(resaved, service.getInvite(alice, bob))
+        assertEquals(listOf(other, resaved), service.getInvitesByInviter(alice))
+    }
+
+    @Test
+    fun duplicateLoadedInvitesCollapseByDirectionAndAFailedResaveKeepsBothDirections() {
+        val forward = MfDuelInvite(alice, bob)
+        val reverse = MfDuelInvite(bob, alice)
+        `when`(duelInviteRepo.getInvites()).thenReturn(listOf(forward, reverse, forward))
+        `when`(duelInviteRepo.upsert(forward)).thenThrow(IllegalStateException("write failed"))
+        val service = service()
+
+        assertEquals(forward, service.getInvite(alice, bob))
+        assertTrue(service.save(forward) is Failure)
+        assertEquals(listOf(forward), service.getInvitesByInviter(alice))
+        assertEquals(reverse, service.getInvite(bob, alice))
     }
 
     @Test

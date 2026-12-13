@@ -4,9 +4,12 @@ This guide explains how to reference the Medieval Factions plugin JAR in your Ma
 
 The Patriam fork targets Java 25 bytecode. Consumer builds and server runtimes must use JDK 25 or newer.
 
-## Automatic Publishing
+Use `com.dansplugins:medieval-factions-api:5.9.0-patriam.1-SNAPSHOT` from the coordinated local
+build for Patriam consumers. The server loads the separate shaded `Medieval-Factions-<pluginVersion>.jar`.
 
-Upon each release (including draft releases), a GitHub Action automatically builds the plugin JAR and publishes it to GitHub Packages. This allows developers to extend the plugin by referencing it in their build files.
+## Upstream publishing and examples
+
+Each upstream release has the shadow JAR (`medieval-factions-{version}-all.jar`) attached by the release workflow (`.github/workflows/release.yml`). The upstream `build.gradle` also defines a `GitHubPackages` Maven repository (`https://maven.pkg.github.com/Dans-Plugins/Medieval-Factions`) for the `maven` publication, which is what the coordinates below refer to. No upstream workflow runs that task, so a version is only available there if it was uploaded by hand.
 
 ## Adding the Dependency
 

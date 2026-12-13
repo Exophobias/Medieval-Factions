@@ -11,7 +11,6 @@ import com.dansplugins.factionsystem.siege.fenceSiegeMutation
 import dev.forkhandles.result4k.mapFailure
 import dev.forkhandles.result4k.resultFrom
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CopyOnWriteArrayList
 
 class MfDuelService(
     private val plugin: MedievalFactions,
@@ -23,7 +22,12 @@ class MfDuelService(
     val duels: List<MfDuel>
         get() = duelsById.values.toList()
 
-    private val duelInvites = CopyOnWriteArrayList<MfDuelInvite>()
+    // Serialize repository writes and publish one snapshot per commit. A separate remove/add
+    // would let overlapping challenges duplicate the pair or briefly hide it from readers.
+    private val inviteWriteLock = Any()
+
+    @Volatile
+    private var duelInvites: List<MfDuelInvite>
 
     init {
         plugin.logger.info("Loading duels...")
@@ -33,7 +37,7 @@ class MfDuelService(
 
         plugin.logger.info("Loading duel invites...")
         startTime = System.currentTimeMillis()
-        duelInvites.addAll(duelInviteRepo.getInvites())
+        duelInvites = duelInviteRepo.getInvites().distinctBy { it.inviterId to it.inviteeId }
         plugin.logger.info("${duelInvites.size} duel invites loaded (${System.currentTimeMillis() - startTime}ms)")
     }
 
@@ -81,9 +85,11 @@ class MfDuelService(
 
     fun save(invite: MfDuelInvite) = resultFrom {
         plugin.guardFixturePlayers(listOf(invite.inviterId.value, invite.inviteeId.value)) {
-            val result = duelInviteRepo.upsert(invite)
-            duelInvites.add(result)
-            result
+            synchronized(inviteWriteLock) {
+                val result = duelInviteRepo.upsert(invite)
+                duelInvites = duelInvites.filterNot { it.inviterId == result.inviterId && it.inviteeId == result.inviteeId } + result
+                result
+            }
         }
     }.mapFailure { exception ->
         ServiceFailure(exception.toServiceFailureType(), "Service error: ${exception.message}", exception)
@@ -91,10 +97,10 @@ class MfDuelService(
 
     @JvmName("deleteInviteByInviterIdAndInviteeId")
     fun deleteInvite(inviter: MfPlayerId, invitee: MfPlayerId) = resultFrom {
-        val result = duelInviteRepo.deleteInvite(inviter, invitee)
-        val duelInvitesToRemove = duelInvites.filter { it.inviterId == inviter && it.inviteeId == invitee }
-        duelInvites.removeAll(duelInvitesToRemove)
-        return@resultFrom result
+        synchronized(inviteWriteLock) {
+            duelInviteRepo.deleteInvite(inviter, invitee)
+            duelInvites = duelInvites.filterNot { it.inviterId == inviter && it.inviteeId == invitee }
+        }
     }.mapFailure { exception ->
         ServiceFailure(exception.toServiceFailureType(), "Service error: ${exception.message}", exception)
     }
