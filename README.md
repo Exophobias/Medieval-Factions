@@ -1,6 +1,10 @@
-> Patriam integration through upstream `919dfc6b` (source `11.4.1-SNAPSHOT`). The retained
+> December 25, 2026. Alliance and peace tests use the displayed faction name. The
+> peace command exercises the real directional relationship service through a recording
+> repository, including a failed write, notices and truce timing. No rules changed.
+>
+> Patriam integration through upstream `ee3b3fcd` (source `11.5.1`). The retained
 > `5.9.0-patriam.1-SNAPSHOT` Maven/API coordinate is a compatibility identity, not the upstream
-> source release. Shipping plugin is `5.9.0-patriam.12-SNAPSHOT`; `/f version` and update notices use separate source metadata.
+> source release. Shipping plugin is `5.9.0-patriam.13-SNAPSHOT`; `/f version` and update notices use separate source metadata.
 > Existing strict migrations and disabled-default trace 0.2 remain authoritative: upstream shared
 > trace tags/install IDs are excluded. Schema 9 adds disabled-by-default home clearing. The existing database migrations through V916 are unchanged.
 > World claim costs use Patriam's existing demesne curve, and the persistent home cooldown in minutes
