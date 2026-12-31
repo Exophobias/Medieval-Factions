@@ -11,3 +11,6 @@
 
 # Normalize Pact contract output as text, including mixed line endings
 /pacts/*.json text eol=lf
+
+# The build verifies the exact upstream POM bytes before resolving dependencies.
+/libs/welcome-api/**/*.pom text eol=lf
