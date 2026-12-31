@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     id 'org.jetbrains.kotlin.jvm' version '2.4.10'
     id 'maven-publish'
@@ -48,7 +50,26 @@ repositories {
     maven { url 'https://repo.extendedclip.com/content/repositories/placeholderapi/' }
     maven { url 'https://repo.helpch.at/releases/' }
     maven { url 'https://repo.maven.apache.org/maven2/' }
-    maven { url 'https://repo.rpkit.com/repository/maven-public/' }
+    if (gradle.startParameter.offline) {
+        maven {
+            url 'https://repo.rpkit.com/repository/maven-public/'
+            content { includeGroup 'com.rpkit' }
+        }
+    } else {
+        // Preserve cached Maven coordinates when offline. The GitHub release
+        // assets have the same bytes as the Maven 'all' classifier. Never let
+        // an unavailable RPKit repository stall unrelated dependency groups.
+        exclusiveContent {
+            forRepository {
+                ivy {
+                    url = uri('https://github.com/RP-Kit/RPKit/releases/download/')
+                    patternLayout { artifact 'v[revision]/[artifact]-[revision].[ext]' }
+                    metadataSources { artifact() }
+                }
+            }
+            filter { includeGroup 'com.rpkit' }
+        }
+    }
     maven {
         // WorldGuard and WorldEdit (optional claim-blocking integration, #1630)
         url 'https://maven.enginehub.org/repo/'
@@ -193,6 +214,29 @@ jooq {
         }
     }
 }
+
+// Pin both the release and offline resolver to the exact same four inputs.
+def rpkitPins = [
+    'rpk-core-bukkit': 'c298fc4e6d8f85ac515775623728644bee6442c89ca6edb43dbf9d517e55026b',
+    'rpk-lock-lib-bukkit': '4846d32df8a4909257d26fc82716b267745f106ae1f9f5f10a9f5e270b767314',
+    'rpk-notification-lib-bukkit': '5f4fb55d9c027c803040e4e58bfb62ab16059989bd524fd118a70e0012851dd3',
+    'rpk-player-lib-bukkit': 'aae0fecffc0da5b9931bd8e55e55fbf8f83cd33d0ff4e1186d162d35ae78b8c6',
+]
+def verifyRpkit = tasks.register('verifyRpkit') {
+    def jars = configurations.compileClasspath.incoming.artifactView {
+        componentFilter { id -> id instanceof ModuleComponentIdentifier && id.group == 'com.rpkit' }
+    }.files
+    inputs.files(jars)
+    doLast {
+        def found = jars.files.collect { file ->
+            MessageDigest.getInstance('SHA-256').digest(file.bytes).encodeHex().toString()
+        }
+        if (found.sort() != rpkitPins.values().toList().sort()) {
+            throw new GradleException('Unexpected RPKit 2.3.2 binary set: ' + found)
+        }
+    }
+}
+tasks.named('compileKotlin') { dependsOn verifyRpkit }
 
 import org.apache.tools.ant.filters.ReplaceTokens
 
